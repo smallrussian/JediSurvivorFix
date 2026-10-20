@@ -46,3 +46,7 @@
 142204260	FD3D12FastAllocator::Allocate	high	size > PagePool->PageSize(+0x20) -> one-off committed buffer ("Adapter->CreateBuffer(PagePool.GetHeapType(), ...")
 1421ffd20	FD3D12Device::FD3D12Device	high	upload FastAllocatorPagePool at +0x788, PageSize +0x7A8 = 4MB, HeapType UPLOAD
 1427d3120	FSceneRenderer::InitDynamicShadows	medium	"InitViews_Shadows"; shadow depth targets created via render target pool
+141dc4040	ProcessLoadedPackagesFromGameThread	high	string "ProcessLoadedPackagesFromGameThread" (UE 4.26 AsyncLoading2 game-thread package finalisation)
+141db7dc0	(AsyncLoading2) game-thread package processing step	low	recursive; called from ProcessLoadedPackagesFromGameThread
+14389d220	URsStreamingManager::UpdateWhileWaitingForVSync	medium	called from FFrameEndSync::Sync (vtbl+0x288) when Engine.RsStreamingManagerUpdateWhileWaitingForVSync=1
+1427c2a40	shadow depth target allocation (render target pool)	medium	R16_TYPELESS depth-stencil 32..2048^2, from InitDynamicShadows
