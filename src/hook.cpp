@@ -19,6 +19,11 @@ static const int kNumTargets = (int)(sizeof(kHookTargets) / sizeof(kHookTargets[
 static_assert(sizeof(kHookTargets) / sizeof(kHookTargets[0]) <= kMaxHooks, "too many hooks");
 
 const char* HookName(int id) { return (id >= 0 && id < kNumTargets) ? kHookTargets[id].name : "?"; }
+int HookId(const char* name) {
+    for (int i = 0; i < kNumTargets; ++i)
+        if (!lstrcmpA(kHookTargets[i].name, name)) return i;
+    return -1;
+}
 int HookCount() { return kNumTargets; }
 
 // Reserve one RWX page block close to the image for all trampolines.
@@ -73,6 +78,7 @@ bool InstallHooks() {
         const HookTarget& t = kHookTargets[i];
         uint8_t* target = (uint8_t*)(g_exeBase + t.rva);
         void* dest = t.kind == 1 ? ReplacementFor(t.name) : jsfix_wrappers[i];
+        if (!lstrcmpA(t.name, "Niagara_AllocateGPU") && !(g_cfg.niagaraHook && g_cfg.profilerEnabled)) dest = nullptr;
         if (!dest) {
             Logf("hooks: %-24s disabled in JSFix.ini\n", t.name);
             continue;

@@ -27,6 +27,7 @@ TARGETS = [
     ("TryCollectGarbage", 0x141EED3E0, 0, "reads gc.NumRetriesBeforeForcingGC + FlushStreamingOnGC"),
     ("FrameEndSync_Sync", 0x1439ED2C0, 0, "FFrameEndSync::Sync: game thread waits for render thread"),
     ("GameplayTags_AppendTags", 0x142F80710, 1, "FGameplayTagContainer::AppendTags: O(N*M) AddUnique merge"),
+    ("Niagara_AllocateGPU", 0x140E47690, 0, "FNiagaraDataBuffer::AllocateGPU: reads fx.NiagaraGPUDataBufferChunkSize; 4 FRWBuffers at +0x60"),
 ]
 
 MIN = 14

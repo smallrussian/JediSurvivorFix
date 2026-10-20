@@ -12,6 +12,6 @@ mkdir -p build
     -static -static-libgcc -static-libstdc++ \
     -fno-exceptions -fno-rtti \
     -o build/version.dll \
-    src/main.cpp src/proxy.cpp src/hook.cpp src/profiler.cpp src/fixes.cpp src/asm.S src/version.def \
+    src/main.cpp src/proxy.cpp src/hook.cpp src/profiler.cpp src/fixes.cpp src/d3dhooks.cpp src/asm.S src/version.def \
     -lpsapi -lwinmm -Wl,--enable-stdcall-fixup -Wl,--kill-at
 echo "built build/version.dll"

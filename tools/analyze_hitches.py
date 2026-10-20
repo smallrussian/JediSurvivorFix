@@ -37,6 +37,9 @@ mods, frames, hitches = {}, {}, {}
 events = collections.defaultdict(list)
 samples = collections.defaultdict(list)       # game thread
 tsamples = {"S": samples, "SR": collections.defaultdict(list), "SH": collections.defaultdict(list)}
+instr = {"D": [], "P": [], "N": []}           # D3D12 resource / PSO events, Niagara reallocations
+kcounts = collections.defaultdict(list)       # api -> [(frame, count, ms)]
+tagstats = {}                                 # frame -> (calls, sumDst, sumSrc, maxDst, ms)
 for line in open(a.log, encoding="utf-8", errors="replace"):
     p = line.split()
     if not p:
@@ -58,6 +61,19 @@ for line in open(a.log, encoding="utf-8", errors="replace"):
             m, r = fr.split(":")
             stack.append((mods.get(int(m), "?") if m != "?" else "?", int(r, 16)))
         tsamples[k][int(p[1])].append((float(p[2]), stack))
+    elif k in ("D", "P", "N"):
+        head, _, st = line.partition("|")
+        hp = head.split()
+        stack = []
+        for fr in st.split():
+            m, r = fr.split(":")
+            stack.append((mods.get(int(m), "?") if m != "?" else "?", int(r, 16)))
+        rec = {"frame": int(hp[1]), "thr": hp[2], "start": float(hp[3]), "dur": float(hp[4]), "stack": stack, "f": hp[5:]}
+        instr[k].append(rec)
+    elif k == "K":
+        kcounts[p[2]].append((int(p[1]), int(p[3]), float(p[4])))
+    elif k == "A":
+        tagstats[int(p[1])] = tuple(int(x) for x in p[2:6]) + (float(p[6]),)
 
 _symcache = {}
 
@@ -112,6 +128,96 @@ if ev:
     print("\nhooked calls (>= EventMinUs):")
     for name, d in sorted(ev.items(), key=lambda kv: -sum(kv[1])):
         print(f"  {name:26s} n={len(d):5d}  total {sum(d):9.1f} ms  max {max(d):7.2f} ms")
+
+D3D12_RHI = (0x1421F0000, 0x142270000)   # FD3D12* code range in the exe (allocator/adapter/resources)
+
+
+def feature(stack, depth=3):
+    """Short caller signature: the first exe functions outside the D3D12 RHI layer."""
+    out = []
+    for m, r in stack:
+        if m.lower() != "jedisurvivor.exe":
+            continue
+        va = img.base + r
+        if D3D12_RHI[0] <= va < D3D12_RHI[1]:
+            continue
+        out.append(sym(m, r))
+        if len(out) >= depth:
+            break
+    return " < ".join(out) or "?"
+
+
+def report_instrumentation():
+    hitch = set(hitches)
+    # ---- per-frame D3D12 call counters
+    if kcounts:
+        print("\nD3D12 calls (all, from per-frame counters):")
+        for api, lst in sorted(kcounts.items(), key=lambda kv: -sum(x[2] for x in kv[1])):
+            n = sum(x[1] for x in lst); ms = sum(x[2] for x in lst)
+            nh = sum(x[1] for x in lst if x[0] in hitch); msh = sum(x[2] for x in lst if x[0] in hitch)
+            print(f"  {api:28s} n={n:7d} total {ms:9.1f} ms | in hitch frames n={nh:6d} {msh:8.1f} ms")
+    # ---- slow resource creations
+    D = instr["D"]
+    if D:
+        print(f"\nD3D12 resource creations >= D3D12MinUs: {len(D)}, {sum(r['dur'] for r in D):.1f} ms total")
+        bythr = collections.Counter()
+        for r in D: bythr[r["thr"] if r["thr"] in "GRH" else "worker"] += r["dur"]
+        print("  by thread (ms): " + ", ".join(f"{k}={v:.1f}" for k, v in bythr.most_common()))
+        byfeat = collections.defaultdict(lambda: [0, 0.0, 0.0, 0])
+        for r in D:
+            api, heap, dim, w, h = r["f"][0], int(r["f"][1]), int(r["f"][2]), int(r["f"][3]), int(r["f"][4])
+            key = (r["thr"] if r["thr"] in "GRH" else "W", api, feature(r["stack"]))
+            b = byfeat[key]; b[0] += 1; b[1] += r["dur"]; b[2] = max(b[2], r["dur"]); b[3] += r["frame"] in hitch
+        print("  top sources (thread, api, caller):")
+        for (thr, api, feat), (n, ms, mx, nh) in sorted(byfeat.items(), key=lambda kv: -kv[1][1])[:15]:
+            print(f"    {ms:8.1f} ms n={n:5d} max {mx:6.2f} in-hitch {nh:4d}  [{thr}] {api:24s} {feat}")
+        big = sorted(D, key=lambda r: -r["dur"])[:8]
+        print("  slowest:")
+        for r in big:
+            f = r["f"]
+            print(f"    {r['dur']:7.2f} ms frame {r['frame']} [{r['thr']}] {f[0]} heap={f[1]} dim={f[2]} {f[3]}x{f[4]}x{f[5]} mips={f[6]} fmt={f[7]} flags={f[8]}  {feature(r['stack'], 4)}")
+    # ---- PSO creation / pipeline library
+    P = instr["P"]
+    if P:
+        print(f"\nPSO events >= D3D12MinUs: {len(P)}, {sum(r['dur'] for r in P):.1f} ms total")
+        c = collections.defaultdict(lambda: [0, 0.0, 0.0, 0, 0])
+        for r in P:
+            api, hr = r["f"][0], int(r["f"][1], 16)
+            thr = r["thr"] if r["thr"] in "GRH" else "worker"
+            b = c[(api, thr)]; b[0] += 1; b[1] += r["dur"]; b[2] = max(b[2], r["dur"]); b[3] += hr == 0x80070057; b[4] += r["frame"] in hitch
+        for (api, thr), (n, ms, mx, miss, nh) in sorted(c.items(), key=lambda kv: -kv[1][1]):
+            print(f"  {api:28s} [{thr:6s}] n={n:6d} total {ms:8.1f} ms max {mx:7.2f} ms  cache-miss {miss:5d}  in-hitch {nh}")
+        byfeat = collections.Counter()
+        for r in P: byfeat[feature(r["stack"])] += r["dur"]
+        print("  top callers: " + "; ".join(f"{ms:.0f} ms {k}" for k, ms in byfeat.most_common(5)))
+    # ---- Niagara reallocations
+    N = instr["N"]
+    if N:
+        kinds = collections.Counter(); per = collections.defaultdict(list)
+        for r in N:
+            f = r["f"]; buf = f[0]; inst = int(f[1]); pairs = [(int(f[2 + 2 * k]), int(f[3 + 2 * k])) for k in range(4)]
+            old = sum(p[0] for p in pairs); new = sum(p[1] for p in pairs)
+            kind = "first" if old == 0 else "free" if new == 0 else "grow" if new > old else "shrink" if new < old else "same-size"
+            kinds[kind] += 1
+            per[buf].append((r["frame"], inst, old, new, kind, r["dur"]))
+        churn = sorted(per.items(), key=lambda kv: -len(kv[1]))
+        print(f"\nNiagara GPU buffer reallocations: {len(N)} on {len(per)} buffers; " + ", ".join(f"{k}={v}" for k, v in kinds.most_common()))
+        print(f"  in hitch frames: {sum(1 for r in N if r['frame'] in hitch)}; time inside AllocateGPU: {sum(r['dur'] for r in N):.1f} ms")
+        print("  most reallocated buffers:")
+        for buf, lst in churn[:6]:
+            seq = " ".join(f"{o // 1024}k->{n // 1024}k" for _, _, o, n, _, _ in lst[:8])
+            print(f"    {buf}: {len(lst)} reallocs  {seq}{' ...' if len(lst) > 8 else ''}")
+    # ---- tag merges
+    if tagstats:
+        tot = [sum(v[i] for v in tagstats.values()) for i in range(5)]
+        worst = sorted(tagstats.items(), key=lambda kv: -kv[1][4])[:3]
+        print(f"\nAppendTags: {tot[0]} calls, avg dst {tot[1] / max(tot[0], 1):.0f} tags, avg src {tot[2] / max(tot[0], 1):.0f}, "
+              f"total {tot[4]:.1f} ms")
+        for f, (calls, sd, ss, mx, ms) in worst:
+            print(f"  frame {f}{' (hitch)' if f in hitch else ''}: {calls} calls, avg dst {sd / max(calls, 1):.0f}, max dst {mx}, {ms:.1f} ms")
+
+
+report_instrumentation()
 
 THREADS = (("S", "game thread"), ("SR", "render thread"), ("SH", "RHI thread"))
 for kind, tname in THREADS:

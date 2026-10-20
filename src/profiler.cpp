@@ -1,19 +1,14 @@
-// Game-thread hitch profiler.
+// Hitch profiler (0.3).
 //
-// Data flow (only the sampler thread does I/O; the game thread just stores
-// timestamps into lock-free rings):
+//   any thread  ──► jsfix_on_enter/exit (asm wrappers) and D3D12 vtable hooks
+//                   └─► lock-free event ring (multi-producer) + atomic counters
+//   game thread ──► UGameEngine::Tick hook marks frame boundaries
+//   sampler thread: ~1 kHz suspends game/render/RHI threads, unwinds their
+//                   stacks with each module's .pdata (no OS lookups while a
+//                   thread is suspended → cannot deadlock), then at every
+//                   completed frame writes its records to the log.
 //
-//   game thread ──► jsfix_on_enter/exit (hook 0 = UGameEngine::Tick marks frames,
-//                   other hooks produce timed events)  ──► rings
-//   sampler thread: every N µs suspend game thread → copy CONTEXT → resume →
-//                   unwind the copied stack with each module's .pdata
-//                   (no OS lookup calls while the target is suspended, so we
-//                   can never deadlock on a lock the game thread holds)
-//                 → when a frame completes: log its duration; if it was a
-//                   hitch, log every stack sampled during it plus events.
-//
-// Output: <game>\SwGame\Binaries\Win64\JSFix\hitches_<time>.log (text, see
-// tools/analyze_hitches.py for the format and symbolization).
+// Log records: see tools/analyze_hitches.py.
 #include "jsfix.h"
 #include <psapi.h>
 #include <atomic>
@@ -30,47 +25,138 @@ static constexpr uint32_t kFrameRing = 4096;
 static std::atomic<uint64_t> s_frame{0};          // index of the frame in progress
 static uint64_t s_frameStart[kFrameRing];         // qpc at UGameEngine::Tick entry
 static std::atomic<DWORD> s_gameTid{0};
+uint64_t CurrentFrame() { return s_frame.load(std::memory_order_relaxed); }
 
 // ---------------------------------------------------------------- events
-struct Event { uint64_t frame, start, end; uint32_t id, depth; };
-static constexpr uint32_t kEventRing = 8192;
-static Event s_events[kEventRing];
-static std::atomic<uint64_t> s_evHead{0};         // written by game thread
-static uint64_t s_evTail = 0;                     // read by sampler thread
-static uint64_t s_enterStack[64];
-static uint32_t s_depth = 0;
+struct EventSlot {
+    std::atomic<uint64_t> seq;     // idx+1 once fully written
+    uint64_t frame;
+    DWORD tid;
+    EventData d;
+    uint16_t nstack;
+    void* stack[20];
+};
+static constexpr uint32_t kEventRing = 1 << 13;
+static EventSlot* s_events = nullptr;
+static std::atomic<uint64_t> s_evHead{0};
+static uint64_t s_evTail = 0;                     // sampler thread only
+static std::atomic<uint64_t> s_evDropped{0};
+
+void EmitEvent(const EventData& d) {
+    if (!s_events) return;
+    uint64_t idx = s_evHead.fetch_add(1, std::memory_order_relaxed);
+    EventSlot& e = s_events[idx % kEventRing];
+    e.seq.store(0, std::memory_order_relaxed);
+    e.frame = s_frame.load(std::memory_order_relaxed);
+    e.tid = GetCurrentThreadId();
+    e.d = d;
+    e.nstack = d.captureStack ? RtlCaptureStackBackTrace(2, 20, e.stack, nullptr) : 0;
+    e.seq.store(idx + 1, std::memory_order_release);
+}
+
+// per-API counters (count + qpc ticks), reset each reported frame
+static std::atomic<uint64_t> s_apiCount[API_Count], s_apiTicks[API_Count];
+void CountD3D(int api, uint64_t ticks) {
+    s_apiCount[api].fetch_add(1, std::memory_order_relaxed);
+    s_apiTicks[api].fetch_add(ticks, std::memory_order_relaxed);
+}
+const char* D3DApiName(int api) {
+    static const char* n[API_Count] = {
+        "CreateCommittedResource", "CreatePlacedResource", "CreateHeap", "CreateCommittedResource1", "CreateHeap1",
+        "CreateReservedResource", "CreateGraphicsPipelineState", "CreateComputePipelineState", "CreatePipelineState",
+        "CreateStateObject", "Lib.LoadGraphicsPipeline", "Lib.LoadComputePipeline", "Lib.LoadPipeline"};
+    return api >= 0 && api < API_Count ? n[api] : "?";
+}
+
+// ---------------------------------------------------------------- per-thread hook state
+struct ThreadState {
+    uint32_t depth;
+    uint64_t enter[64];
+    uint64_t scratch[64][10];      // per-depth snapshot for hooks that compare enter/exit
+};
+static DWORD s_tls = TLS_OUT_OF_INDEXES;
+static ThreadState* GetTS() {
+    auto* ts = (ThreadState*)TlsGetValue(s_tls);
+    if (!ts) {
+        ts = (ThreadState*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(ThreadState));
+        TlsSetValue(s_tls, ts);
+    }
+    return ts;
+}
+
+static int s_idTick = -1, s_idNiagara = -1;
+
+// Niagara FNiagaraDataBuffer (see re/notes/06): four FRWBuffer {RHIRef Buffer; UAV; SRV; uint32 NumBytes} at +0x60..+0xC0
+static void NiagaraSnapshot(const HookRegs* r, uint64_t* s) {
+    auto* self = (const uint8_t*)r->rcx;
+    for (int k = 0; k < 4; ++k) {
+        s[k] = *(const uint64_t*)(self + 0x60 + 0x20 * k);       // Buffer pointer
+        s[4 + k] = *(const uint32_t*)(self + 0x78 + 0x20 * k);   // NumBytes
+    }
+}
 
 }  // namespace jsfix
 
 using namespace jsfix;
 
-extern "C" void jsfix_on_enter(uint32_t id) {
+extern "C" void jsfix_on_enter(uint32_t id, HookRegs* regs) {
     DWORD tid = GetCurrentThreadId();
     uint64_t now = Qpc();
-    if (id == 0) {  // UGameEngine::Tick: start of a game frame
+    if ((int)id == s_idTick) {
         DWORD expected = 0;
         s_gameTid.compare_exchange_strong(expected, tid);
-        if (tid != s_gameTid.load(std::memory_order_relaxed)) return;
-        uint64_t f = s_frame.load(std::memory_order_relaxed) + 1;
-        s_frameStart[f % kFrameRing] = now;
-        s_frame.store(f, std::memory_order_release);
+        if (tid == s_gameTid.load(std::memory_order_relaxed)) {
+            uint64_t f = s_frame.load(std::memory_order_relaxed) + 1;
+            s_frameStart[f % kFrameRing] = now;
+            s_frame.store(f, std::memory_order_release);
+        }
     }
-    if (tid != s_gameTid.load(std::memory_order_relaxed)) return;
-    if (s_depth < 64) s_enterStack[s_depth] = now;
-    ++s_depth;
+    bool anyThread = (int)id == s_idNiagara;
+    if (!anyThread && tid != s_gameTid.load(std::memory_order_relaxed)) return;
+    if (s_tls == TLS_OUT_OF_INDEXES) return;
+    ThreadState* ts = GetTS();
+    if (!ts) return;
+    if (ts->depth < 64) {
+        ts->enter[ts->depth] = now;
+        if ((int)id == s_idNiagara) NiagaraSnapshot(regs, ts->scratch[ts->depth]);
+    }
+    ++ts->depth;
 }
 
-extern "C" void jsfix_on_exit(uint32_t id) {
-    if (GetCurrentThreadId() != s_gameTid.load(std::memory_order_relaxed)) return;
-    if (s_depth == 0) return;
-    --s_depth;
-    if (s_depth >= 64) return;
-    uint64_t start = s_enterStack[s_depth], end = Qpc();
+extern "C" void jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t) {
+    bool anyThread = (int)id == s_idNiagara;
+    if (!anyThread && GetCurrentThreadId() != s_gameTid.load(std::memory_order_relaxed)) return;
+    if (s_tls == TLS_OUT_OF_INDEXES) return;
+    ThreadState* ts = (ThreadState*)TlsGetValue(s_tls);
+    if (!ts || ts->depth == 0) return;
+    uint32_t depth = --ts->depth;
+    if (depth >= 64) return;
+    uint64_t start = ts->enter[depth], end = Qpc();
+    EventData d;
+    d.id = (uint16_t)id;
+    d.depth = depth;
+    d.start = start;
+    d.end = end;
+    if ((int)id == s_idNiagara) {
+        uint64_t after[8];
+        NiagaraSnapshot(regs, after);
+        const uint64_t* before = ts->scratch[depth];
+        uint32_t changed = 0;
+        for (int k = 0; k < 4; ++k)
+            if (before[k] != after[k] || before[4 + k] != after[4 + k]) changed |= 1u << k;
+        if (!changed) return;
+        d.type = EV_NIAGARA;
+        d.a[0] = regs->rcx;             // FNiagaraDataBuffer*
+        d.a[1] = (uint32_t)regs->r8;    // requested instances
+        for (int k = 0; k < 4; ++k) { d.a[2 + 2 * k] = before[4 + k]; d.a[3 + 2 * k] = after[4 + k]; }
+        d.hr = (int32_t)changed;
+        d.captureStack = true;
+        EmitEvent(d);
+        return;
+    }
     if ((end - start) * g_qpcToUs < g_cfg.eventMinUs) return;
-    uint64_t h = s_evHead.load(std::memory_order_relaxed);
-    Event& e = s_events[h % kEventRing];
-    e = {s_frame.load(std::memory_order_relaxed), start, end, id, s_depth};
-    s_evHead.store(h + 1, std::memory_order_release);
+    d.type = EV_HOOK;
+    EmitEvent(d);
 }
 
 namespace jsfix {
@@ -101,9 +187,9 @@ static void RefreshModules() {
         Module& m = s_mods[s_nmods++];
         m.base = (uintptr_t)b;
         m.end = m.base + nt->OptionalHeader.SizeOfImage;
-        auto& d = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
-        m.pdata = d.Size ? (const RUNTIME_FUNCTION*)(b + d.VirtualAddress) : nullptr;
-        m.npdata = d.Size / sizeof(RUNTIME_FUNCTION);
+        auto& dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+        m.pdata = dd.Size ? (const RUNTIME_FUNCTION*)(b + dd.VirtualAddress) : nullptr;
+        m.npdata = dd.Size / sizeof(RUNTIME_FUNCTION);
         char path[MAX_PATH] = {};
         GetModuleBaseNameA(GetCurrentProcess(), hm[i], path, sizeof path);
         lstrcpynA(m.name, path, sizeof m.name);
@@ -142,6 +228,18 @@ static const RUNTIME_FUNCTION* FindFunction(const Module& m, uintptr_t pc) {
     return nullptr;
 }
 
+// append " mod:rva" frames for a list of addresses
+static int FormatFrames(char* out, int cap, void* const* pcs, int n) {
+    int w = 0;
+    for (int i = 0; i < n && w < cap - 24; ++i) {
+        uintptr_t pc = (uintptr_t)pcs[i];
+        int mi = FindModule(pc);
+        if (mi < 0) { s_modsDirty = true; w += snprintf(out + w, cap - w, " ?:%x", (unsigned)(pc & 0xFFFFFFFF)); }
+        else w += snprintf(out + w, cap - w, " %d:%x", mi, (unsigned)(pc - s_mods[mi].base));
+    }
+    return w;
+}
+
 // ---------------------------------------------------------------- samples
 struct Sample {
     uint64_t frame, t;
@@ -162,8 +260,6 @@ struct Target { DWORD tid = 0; HANDLE h = nullptr; uint64_t stackLow = 0, stackH
 static Target s_targets[3];
 static uint64_t s_stackLow = 0, s_stackHigh = 0;   // of the thread currently being unwound
 
-// Unwind the suspended game thread's stack from a copy of its context.
-// Every stack read is bounds-checked against the thread's stack reservation.
 static void Unwind(CONTEXT ctx, Sample& s) {
     s.depth = 0;
     for (uint32_t i = 0; i < g_cfg.maxStackDepth && i < 64; ++i) {
@@ -189,7 +285,6 @@ static void Unwind(CONTEXT ctx, Sample& s) {
     }
 }
 
-// Query the game thread's stack range from its TEB (NT_TIB).
 typedef LONG(NTAPI* NtQueryInformationThread_t)(HANDLE, int, PVOID, ULONG, PULONG);
 struct THREAD_BASIC_INFORMATION_ { LONG ExitStatus; PVOID TebBaseAddress; PVOID UniqueProcess, UniqueThread; ULONG_PTR AffinityMask; LONG Priority, BasePriority; };
 
@@ -199,7 +294,6 @@ static bool QueryStackRange(Target& t) {
     if (!q || q(t.h, 0, &tbi, sizeof tbi, nullptr) < 0 || !tbi.TebBaseAddress) return false;
     auto* tib = (NT_TIB*)tbi.TebBaseAddress;
     t.stackHigh = (uint64_t)tib->StackBase;
-    // StackLimit only covers committed pages; allow the whole reservation.
     MEMORY_BASIC_INFORMATION mbi{};
     VirtualQuery((void*)((uintptr_t)tib->StackBase - 1), &mbi, sizeof mbi);
     t.stackLow = (uint64_t)mbi.AllocationBase;
@@ -233,13 +327,61 @@ static void DiscoverRenderThreads() {
     SetTarget(2, rhiTid != renderTid ? rhiTid : 0);
 }
 
+static void ThreadTag(DWORD tid, char* out) {
+    if (tid == s_targets[0].tid) lstrcpyA(out, "G");
+    else if (tid && tid == s_targets[1].tid) lstrcpyA(out, "R");
+    else if (tid && tid == s_targets[2].tid) lstrcpyA(out, "H");
+    else snprintf(out, 16, "W%lu", tid);
+}
+
 // ---------------------------------------------------------------- reporting
-static uint64_t s_lastReported = 0;    // last completed frame we processed
-static uint64_t s_sampleTail = 0;      // oldest sample not yet consumed
+static uint64_t s_lastReported = 0;
+static uint64_t s_sampleTail = 0;
+
+static void WriteEvent(const EventSlot& e, uint64_t t0) {
+    char thr[16];
+    ThreadTag(e.tid, thr);
+    const EventData& d = e.d;
+    double st = ((double)d.start - (double)t0) * g_qpcToUs / 1000.0;
+    double dur = (d.end - d.start) * g_qpcToUs / 1000.0;
+    char stack[20 * 16 + 8] = "";
+    if (e.nstack) { stack[0] = ' '; stack[1] = '|'; FormatFrames(stack + 2, sizeof stack - 2, e.stack, e.nstack); }
+    switch (d.type) {
+    case EV_HOOK:
+        Logf("E %llu %s %.3f %.3f %u %s\n", (unsigned long long)e.frame, HookName(d.id), st, dur, d.depth, thr);
+        break;
+    case EV_D3D_RESOURCE:
+        // a: heapType, dimension, width, height, depthOrArray, mips, format, resourceFlags, heapFlags
+        Logf("D %llu %s %.3f %.3f %s %llu %llu %llu %llu %llu %llu %llu %llx %llx %x%s\n", (unsigned long long)e.frame, thr, st, dur,
+             D3DApiName(d.id), d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.a[6], d.a[7], d.a[8], (unsigned)d.hr, stack);
+        break;
+    case EV_D3D_PSO:
+        Logf("P %llu %s %.3f %.3f %s %x%s\n", (unsigned long long)e.frame, thr, st, dur, D3DApiName(d.id), (unsigned)d.hr, stack);
+        break;
+    case EV_NIAGARA:
+        Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,
+             d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.a[6], d.a[7], d.a[8], d.a[9], (unsigned)d.hr, stack);
+        break;
+    }
+}
+
+static void DrainEvents(uint64_t uptoFrame, uint64_t t0) {
+    uint64_t head = s_evHead.load(std::memory_order_acquire);
+    if (head - s_evTail > kEventRing) {               // producers lapped us
+        s_evDropped += head - s_evTail - kEventRing;
+        s_evTail = head - kEventRing;
+    }
+    while (s_evTail < head) {
+        EventSlot& e = s_events[s_evTail % kEventRing];
+        if (e.seq.load(std::memory_order_acquire) != s_evTail + 1) break;   // not yet written
+        if (e.frame > uptoFrame) break;
+        WriteEvent(e, t0);
+        ++s_evTail;
+    }
+}
 
 static void ReportFrames() {
     uint64_t cur = s_frame.load(std::memory_order_acquire);
-    // frames older than the ring are lost; skip ahead
     if (cur > kFrameRing && s_lastReported < cur - kFrameRing + 2) s_lastReported = cur - kFrameRing + 2;
     while (s_lastReported + 1 < cur) {
         uint64_t f = s_lastReported + 1;
@@ -249,16 +391,20 @@ static void ReportFrames() {
         bool hitch = ms >= g_cfg.hitchThresholdMs;
         if (hitch) Logf("H %llu %.3f %llu\n", (unsigned long long)f, ms, (unsigned long long)(t0 * g_qpcToUs));
 
-        // drain events up to and including frame f
-        uint64_t head = s_evHead.load(std::memory_order_acquire);
-        if (head - s_evTail > kEventRing) s_evTail = head - kEventRing;
-        while (s_evTail < head && s_events[s_evTail % kEventRing].frame <= f) {
-            const Event& e = s_events[s_evTail % kEventRing];
-            Logf("E %llu %s %.3f %.3f %u\n", (unsigned long long)e.frame, HookName((int)e.id),
-                 (e.start - t0) * g_qpcToUs / 1000.0, (e.end - e.start) * g_qpcToUs / 1000.0, e.depth);
-            ++s_evTail;
+        // per-frame counters (approximate frame attribution: taken when the frame is reported)
+        for (int api = 0; api < API_Count; ++api) {
+            uint64_t n = s_apiCount[api].exchange(0, std::memory_order_relaxed);
+            uint64_t t = s_apiTicks[api].exchange(0, std::memory_order_relaxed);
+            if (n) Logf("K %llu %s %llu %.3f\n", (unsigned long long)f, D3DApiName(api), (unsigned long long)n, t * g_qpcToUs / 1000.0);
         }
-        // samples for frame f
+        TagStats ts;
+        TagStatsTake(ts);
+        if (ts.calls)
+            Logf("A %llu %llu %llu %llu %llu %.3f\n", (unsigned long long)f, (unsigned long long)ts.calls, (unsigned long long)ts.sumDst,
+                 (unsigned long long)ts.sumSrc, (unsigned long long)ts.maxDst, ts.qpc * g_qpcToUs / 1000.0);
+
+        DrainEvents(f, t0);
+
         if (s_sampleHead - s_sampleTail > kSampleRing) s_sampleTail = s_sampleHead - kSampleRing;
         while (s_sampleTail < s_sampleHead && s_samples[s_sampleTail % kSampleRing].frame <= f) {
             const Sample& s = s_samples[s_sampleTail % kSampleRing];
@@ -285,7 +431,7 @@ static void SampleOne(int i) {
     if (!tg.h) return;
     CONTEXT ctx;
     ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-    if (SuspendThread(tg.h) == (DWORD)-1) { SetTarget(i, 0); return; }   // thread exited
+    if (SuspendThread(tg.h) == (DWORD)-1) { SetTarget(i, 0); return; }
     // Unwind while suspended so the stack is consistent. Unwind() takes no
     // locks and allocates nothing, so it cannot deadlock against anything
     // the suspended thread holds.
@@ -304,14 +450,14 @@ static void SampleOne(int i) {
 
 static DWORD WINAPI SamplerMain(void*) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-    // wait for the first game frame to learn the game thread id
     while (s_run && s_gameTid.load() == 0) Sleep(50);
     if (!s_run) return 0;
     SetTarget(0, s_gameTid.load());
     if (!s_targets[0].h) return 0;
     Logf("profiler: every %u us, hitch >= %u ms\n", g_cfg.sampleIntervalUs, g_cfg.hitchThresholdMs);
+    // The game created its D3D12 device before the first engine tick.
+    if (g_cfg.d3d12Hooks) InstallD3D12Hooks();
 
-    // high resolution waitable timer (Win10 1803+), else Sleep(1)
     HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /*CREATE_WAITABLE_TIMER_HIGH_RESOLUTION*/, TIMER_ALL_ACCESS);
     if (!timer) timeBeginPeriod(1);
     uint64_t lastFlush = Qpc(), lastDiscover = 0;
@@ -324,7 +470,12 @@ static DWORD WINAPI SamplerMain(void*) {
         if (g_cfg.sampleIntervalUs)
             for (int i = 0; i < 3; ++i) SampleOne(i);
         ReportFrames();
-        if (Qpc() - lastFlush > second) { LogFlush(); lastFlush = Qpc(); }
+        if (Qpc() - lastFlush > second) {
+            uint64_t dropped = s_evDropped.exchange(0);
+            if (dropped) Logf("X dropped_events %llu\n", (unsigned long long)dropped);
+            LogFlush();
+            lastFlush = Qpc();
+        }
         if (timer) {
             LARGE_INTEGER due;
             due.QuadPart = -(LONGLONG)g_cfg.sampleIntervalUs * 10;
@@ -342,15 +493,18 @@ void ProfilerStart() {
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
     g_qpcToUs = 1e6 / (double)f.QuadPart;
+    s_tls = TlsAlloc();
+    s_idTick = HookId("UGameEngine_Tick");
+    s_idNiagara = g_cfg.niagaraHook ? HookId("Niagara_AllocateGPU") : -1;
     s_samples = (Sample*)VirtualAlloc(nullptr, sizeof(Sample) * kSampleRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (!s_samples) return;
+    s_events = (EventSlot*)VirtualAlloc(nullptr, sizeof(EventSlot) * kEventRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!s_samples || !s_events) return;
     s_run = true;
     s_thread = CreateThread(nullptr, 0, SamplerMain, nullptr, 0, nullptr);
 }
 
 void ProfilerStop() {
     s_run = false;
-    // do not wait on the thread here: called from DllMain(DETACH) under the loader lock
     LogFlush();
 }
 

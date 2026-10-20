@@ -6,9 +6,10 @@
  *
  * 2. Generic hook wrappers: jsfix_wrap_N times a call to hooked function N
  *    without knowing its signature. It saves rcx/rdx/r8/r9 and xmm0-3,
- *    calls jsfix_on_enter(N), copies 8 stack-argument slots, calls the
+ *    calls jsfix_on_enter(N, regs), copies 8 stack-argument slots, calls the
  *    original through jsfix_trampolines[N], saves rax/xmm0, calls
- *    jsfix_on_exit(N) and returns the original's result.
+ *    jsfix_on_exit(N, regs, rax) and returns the original's result.
+ *    regs points at the saved argument registers (see HookRegs in jsfix.h).
  *    Valid for any function with <= 12 arguments that does not inspect
  *    its own return address.
  *
@@ -70,6 +71,7 @@ jsfix_wrap_\id:
     movdqu [rsp + 0xA0], xmm2
     movdqu [rsp + 0xB0], xmm3
     mov ecx, \id
+    lea rdx, [rsp + 0x60]          /* HookRegs*: saved rcx,rdx,r8,r9,xmm0-3; +0x88 = return address; +0xB0 = stack arg 5 */
     call jsfix_on_enter
     /* copy caller stack args 5..12 */
     mov rax, [rsp + 0x110]
@@ -102,6 +104,8 @@ jsfix_wrap_\id:
     mov [rsp + 0xC0], rax
     movdqu [rsp + 0xD0], xmm0
     mov ecx, \id
+    lea rdx, [rsp + 0x60]
+    mov r8, [rsp + 0xC0]           /* original return value (rax) */
     call jsfix_on_exit
     mov rax, [rsp + 0xC0]
     movdqu xmm0, [rsp + 0xD0]

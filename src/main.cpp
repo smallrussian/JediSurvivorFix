@@ -67,6 +67,9 @@ static void LoadConfig() {
     g_cfg.eventMinUs       = I(L"Profiler", L"EventMinUs", g_cfg.eventMinUs);
     g_cfg.logAllFrameTimes = I(L"Profiler", L"LogAllFrameTimes", g_cfg.logAllFrameTimes) != 0;
     g_cfg.sampleRenderThreads = I(L"Profiler", L"SampleRenderThreads", g_cfg.sampleRenderThreads) != 0;
+    g_cfg.d3d12Hooks       = I(L"Profiler", L"D3D12Hooks", g_cfg.d3d12Hooks) != 0;
+    g_cfg.d3dMinUs         = I(L"Profiler", L"D3D12MinUs", g_cfg.d3dMinUs);
+    g_cfg.niagaraHook      = I(L"Profiler", L"NiagaraHook", g_cfg.niagaraHook) != 0;
     g_cfg.fixAppendTags    = I(L"Fixes", L"FastAppendTags", g_cfg.fixAppendTags) != 0;
 }
 
@@ -92,10 +95,10 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         LoadConfig();
         FixesInit(g_exeBase);
         LogOpen();
-        Logf("JSFix 0.2  exe base %llx\n", (unsigned long long)g_exeBase);
-        Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d\n",
+        Logf("JSFix 0.3  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d d3d12=%d d3d_min_us=%u niagara=%d\n",
              g_cfg.hitchThresholdMs, g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs,
-             g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags);
+             g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags, g_cfg.d3d12Hooks, g_cfg.d3dMinUs, g_cfg.niagaraHook);
         // Patch now: we run during process start-up before any game code,
         // so no thread can be executing the bytes we overwrite.
         if (g_cfg.hooksEnabled) InstallHooks();

@@ -5,9 +5,16 @@
 #include <cmath>
 extern "C" void* jsfix_trampolines[16];
 extern "C" void* jsfix_wrappers[16];
+struct HookRegs { uint64_t rcx, rdx, r8, r9; uint8_t xmm[4][16]; };
 static int enters = 0, exits = 0;
-extern "C" void jsfix_on_enter(uint32_t id) { enters++; volatile double x = std::sqrt((double)id + 2.0); (void)x; }
-extern "C" void jsfix_on_exit(uint32_t id)  { exits++;  volatile double x = std::sin((double)id); (void)x; }
+static uint64_t seen_rcx, seen_r9, seen_arg5, seen_ret, seen_retaddr;
+extern "C" void jsfix_on_enter(uint32_t id, HookRegs* r) {
+    enters++; volatile double x = std::sqrt((double)id + 2.0); (void)x;
+    seen_rcx = r->rcx; seen_r9 = r->r9;
+    seen_arg5 = *(uint64_t*)((uint8_t*)r + 0xB0);
+    seen_retaddr = *(uint64_t*)((uint8_t*)r + 0x88);
+}
+extern "C" void jsfix_on_exit(uint32_t id, HookRegs*, uint64_t ret) { exits++; seen_ret = ret; volatile double x = std::sin((double)id); (void)x; }
 void* jsfix_trampolines[16];
 
 // like UGameEngine::Tick(this, float, bool) plus extra stack args
@@ -27,6 +34,10 @@ int main() {
     int64_t r1 = f_int((void*)0x1000, 0.016f, true, 1, 2, 3, 4.5, 6, 7, 8, 9, 10);
     int64_t r2 = wi((void*)0x1000, 0.016f, true, 1, 2, 3, 4.5, 6, 7, 8, 9, 10);
     printf("int/stack args: direct=%lld wrapped=%lld %s\n", (long long)r1, (long long)r2, r1 == r2 ? "OK" : "FAIL"); fails += r1 != r2;
+    bool regsOk = seen_rcx == 0x1000 && seen_r9 == 1 && seen_arg5 == 2 && seen_ret == (uint64_t)r2 && seen_retaddr != 0;
+    printf("callback sees rcx/r9/arg5/ret: %llx %llx %llx %lld %s\n", (unsigned long long)seen_rcx, (unsigned long long)seen_r9,
+           (unsigned long long)seen_arg5, (long long)seen_ret, regsOk ? "OK" : "FAIL");
+    fails += !regsOk;
 
     jsfix_trampolines[7] = (void*)&f_flt;
     auto wf = (decltype(&f_flt))jsfix_wrappers[7];

@@ -87,8 +87,35 @@ static void Reserve(TagArray* a, int32_t n) {
     if (n > a->max) s_resizeTo(a, n, false);   // exactly what the original does
 }
 
+// call statistics (read by the profiler once per frame)
+static volatile LONG64 s_calls, s_sumDst, s_sumSrc, s_maxDst, s_qpc;
+
+void TagStatsTake(TagStats& o) {
+    o.calls = (uint64_t)InterlockedExchange64(&s_calls, 0);
+    o.sumDst = (uint64_t)InterlockedExchange64(&s_sumDst, 0);
+    o.sumSrc = (uint64_t)InterlockedExchange64(&s_sumSrc, 0);
+    o.maxDst = (uint64_t)InterlockedExchange64(&s_maxDst, 0);
+    o.qpc = (uint64_t)InterlockedExchange64(&s_qpc, 0);
+}
+
+static void AppendTagsImpl(TagContainer* self, const TagContainer* other);
+
 // Replacement for exe 0x142F80710 (MS x64 ABI: rcx = this, rdx = &Other).
 extern "C" void jsfix_AppendTags(TagContainer* self, const TagContainer* other) {
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+    const LONG64 dst = self->tags.num + self->parents.num, src = other->tags.num + other->parents.num;
+    AppendTagsImpl(self, other);
+    QueryPerformanceCounter(&t1);
+    InterlockedIncrement64(&s_calls);
+    InterlockedAdd64(&s_sumDst, dst);
+    InterlockedAdd64(&s_sumSrc, src);
+    InterlockedAdd64(&s_qpc, t1.QuadPart - t0.QuadPart);
+    LONG64 m = s_maxDst;
+    while (dst > m && InterlockedCompareExchange64(&s_maxDst, dst, m) != m) m = s_maxDst;
+}
+
+static void AppendTagsImpl(TagContainer* self, const TagContainer* other) {
     Reserve(&self->tags, self->tags.num + other->tags.num);
     Reserve(&self->parents, self->parents.num + other->parents.num);
     // Read other's pointers after Reserve: if self == other, Reserve may have moved the data.

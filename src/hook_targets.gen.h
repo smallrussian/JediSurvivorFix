@@ -59,4 +59,11 @@ static const HookTarget kHookTargets[] = {
     //   142f80715 mov qword ptr [rsp + 0x10], rbp
     //   142f8071a mov qword ptr [rsp + 0x18], rsi
     {"GameplayTags_AppendTags", 0x2f80710, 1, 15, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18}, 0, {{0,0,0}}},
+    // FNiagaraDataBuffer::AllocateGPU: reads fx.NiagaraGPUDataBufferChunkSize; 4 FRWBuffers at +0x60
+    //   140e47690 push rbp
+    //   140e47692 push rbx
+    //   140e47693 push r14
+    //   140e47695 push r15
+    //   140e47697 lea rbp, [rsp - 0x198]
+    {"Niagara_AllocateGPU", 0xe47690, 0, 15, {0x40, 0x55, 0x53, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0xac, 0x24, 0x68, 0xfe, 0xff, 0xff}, 0, {{0,0,0}}},
 };
