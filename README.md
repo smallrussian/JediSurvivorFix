@@ -13,8 +13,15 @@ of traversal stutter and game-thread CPU load, not paper over them with ini twea
 - `src/` — the mod DLL (loaded as a `version.dll` proxy)
 - `test/` — wrapper ABI test, loader test, real-exe hook verification
 
-## Phase 1 tool: hitch profiler
-Samples the game thread's call stack ~1000×/s and times key engine functions (frame tick, GC).
+## Fixes (v0.2)
+| fix | what | evidence |
+|---|---|---|
+| `FastAppendTags` | O(N+M) `FGameplayTagContainer::AppendTags` (stock is O(N·M)) | caused 1.1 s of a 1.6 s level-load hitch (`re/notes/04-first-capture.md`) |
+
+Each fix can be turned off in `JSFix.ini` under `[Fixes]`.
+
+## Hitch profiler
+Samples the game, render and RHI threads' call stacks ~1000×/s and times key engine functions (frame tick, frame-end sync, GC).
 For every frame slower than the threshold it writes all stacks captured during that frame.
 
 ### Build

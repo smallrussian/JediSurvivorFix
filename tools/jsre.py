@@ -227,7 +227,8 @@ class Image:
         sec = self.section_of(tgt)
         note = f"   ; -> {tgt:x} {sec}"
         if sec in (".rdata",):
-            w = self.wstr(tgt, 80)
+            raw = self.read(tgt, 4)
+            w = self.wstr(tgt, 80) if len(raw) == 4 and raw[1] == 0 and raw[3] == 0 else ""
             if len(w) >= 3 and w.isprintable():
                 note += f' L"{w}"'
             else:

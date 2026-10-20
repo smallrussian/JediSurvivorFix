@@ -13,6 +13,9 @@ struct Config {
     uint32_t maxStackDepth     = 48;
     uint32_t eventMinUs        = 500;   // hooked calls shorter than this are not logged
     bool     logAllFrameTimes  = true;
+    bool     sampleRenderThreads = true;  // also sample render + RHI threads
+    // fixes
+    bool     fixAppendTags     = true;  // O(N+M) FGameplayTagContainer::AppendTags
 };
 
 extern Config g_cfg;
@@ -29,8 +32,13 @@ bool LoadRealVersionDll();
 
 // hook.cpp
 bool InstallHooks();
+bool BuildMatches();   // exe is the analyzed build (timestamp + image size)
 const char* HookName(int id);
 int HookCount();
+
+// fixes.cpp
+void FixesInit(uintptr_t exeBase);
+void* ReplacementFor(const char* hookName);  // nullptr = not replaced / disabled
 
 // profiler.cpp
 void ProfilerStart();

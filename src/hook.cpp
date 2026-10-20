@@ -47,15 +47,21 @@ static constexpr uint32_t kExpectedTimestamp = 1725904024;   // 2024-09-09
 static constexpr uint32_t kExpectedSizeOfImage = 0x722b000;
 
 static bool IsExpectedBuild() {
+    static int cached = -1;
+    if (cached >= 0) return cached != 0;
     auto* dos = (IMAGE_DOS_HEADER*)g_exeBase;
     auto* nt = (IMAGE_NT_HEADERS64*)(g_exeBase + dos->e_lfanew);
     if (nt->FileHeader.TimeDateStamp != kExpectedTimestamp || nt->OptionalHeader.SizeOfImage != kExpectedSizeOfImage) {
         Logf("hooks: unsupported game build (timestamp %u, image size 0x%x); hooks disabled\n",
              (unsigned)nt->FileHeader.TimeDateStamp, (unsigned)nt->OptionalHeader.SizeOfImage);
+        cached = 0;
         return false;
     }
+    cached = 1;
     return true;
 }
+
+bool BuildMatches() { return IsExpectedBuild(); }
 
 bool InstallHooks() {
     if (!IsExpectedBuild()) return false;
@@ -66,6 +72,11 @@ bool InstallHooks() {
     for (int i = 0; i < kNumTargets; ++i) {
         const HookTarget& t = kHookTargets[i];
         uint8_t* target = (uint8_t*)(g_exeBase + t.rva);
+        void* dest = t.kind == 1 ? ReplacementFor(t.name) : jsfix_wrappers[i];
+        if (!dest) {
+            Logf("hooks: %-24s disabled in JSFix.ini\n", t.name);
+            continue;
+        }
         if (memcmp(target, t.bytes, t.steal) != 0) {
             Logf("hooks: %-24s SKIPPED (bytes differ: different game build?)\n", t.name);
             continue;
@@ -89,13 +100,13 @@ bool InstallHooks() {
             if (!VirtualProtect(target, t.steal, PAGE_EXECUTE_READWRITE, &old)) goto next;
             uint8_t patch[32];
             memset(patch, 0x90, sizeof patch);   // NOP-fill the remainder of the stolen bytes
-            WriteAbsJmp(patch, (uintptr_t)jsfix_wrappers[i]);
+            WriteAbsJmp(patch, (uintptr_t)dest);
             memcpy(target, patch, t.steal);
             VirtualProtect(target, t.steal, old, &old);
             FlushInstructionCache(GetCurrentProcess(), target, t.steal);
         }
         ++installed;
-        Logf("hooks: %-24s ok  (exe+0x%x)\n", t.name, t.rva);
+        Logf("hooks: %-24s ok  (exe+0x%x, %s)\n", t.name, t.rva, t.kind == 1 ? "replaced" : "timed");
     next:;
     }
     Logf("hooks: %d/%d installed\n", installed, kNumTargets);

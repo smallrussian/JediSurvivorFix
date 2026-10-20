@@ -10,3 +10,21 @@
 1438affb0	URsStreamingManager::Get(World)	low	called from UGameEngine::Tick with world; result used for vtbl+0x280 tick
 141d59c30	GetGameThreadTimeslicingProfile	high	returns "GameThreadTimeslicing_PC_VSync" / "_PC_Dynamic" based on r.VSync
 141c35ed0	IConsoleManager::SetupSingleton	high	called when IConsoleManager::Singleton (1468700b0) is null in every cvar registration
+140a5cea0	WinMain	high	"crashreports", "noexceptionhandler", "UnrealEngine4" command-line handling; root of game thread
+140a53050	GuardedMain	high	"EngineInit", "EngineInit_Loading", "EngineExit() was called"
+140a4bb40	FEngineLoop::Tick	high	t.IdleWhenNotForeground, r.OneFrameThreadLag, "DeferredTickTime"; calls FFrameEndSync::Sync
+1439ed2c0	FFrameEndSync::Sync	high	fence begin + one-frame-lag index flip + wait; reads Engine.RsStreamingManagerUpdateWhileWaitingForVSync, calls RsStreamingManager vtbl+0x288 while waiting
+142dce1d0	FRenderCommandFence::Wait	medium	called from FFrameEndSync::Sync and StartRenderingThread; leads to event wait
+141d66630	FEventWin::Wait	medium	WaitForSingleObjectEx leaf for render fence waits
+142dda300	StartRenderingThread	high	creates "RHIThread" (GRHIThread @1468af7e8, GRHIThreadId @1468af7f0), render thread (GRenderingThread @1468af7d8), "RTHeartBeat %d" (@146a18b98)
+141c4e6a0	FRunnableThread::Create	high	called with thread names/stack sizes in StartRenderingThread; ThreadID at +0x44 of result
+14389c060	URsStreamingManager::Tick	medium	vtable-called from UGameEngine::Tick; reads rs.streaming.WorldStreamingBudgetInLevelLoad
+14389f790	URsStreamingManager::TickHyperspaceLoad	low	reads rs.streaming.hyperspacegcframes; on path of 1.6 s level-load hitch
+1411e8350	URsSaveGameManager::RegisterLevelActors	low	binds &URsSaveGameManager::OnRegisteredActorEndPlay; restores world state for streamed-in actors
+14138d290	RsWorldState::RestoreDefinitionTree	low	recursive (14138be60) walk over world-state definitions; neighbours reference "OnDefinitionCompletionChanged"
+1411ac000	(LevelTags owner)::GetCombinedTags	medium	virtual (vtbl 0x144e9f8f0 slot 740); rebuilds union of tag containers +0x420/+0x450 minus +0x470 when dirty (+0x500)
+142f80710	FGameplayTagContainer::AppendTags	high	Reserve x2 then AddUnique loops over GameplayTags/ParentTags; matches UE 4.26 source exactly
+142f88920	FGameplayTagContainer::RemoveTags	medium	for each tag: linear find + RemoveAt; O(N*M)
+142f89910	FGameplayTagContainer::Reset	high	sets Num=0 and ResizeTo(slack) on both arrays
+140a6e290	TArray<8-byte>::AddUnique	high	linear find then Add; COMDAT-folded, ~many callers
+140aba260	TArray<8-byte>::ResizeTo	high	QuantizeSize + FMemory::Realloc(Data, NewMax*8)

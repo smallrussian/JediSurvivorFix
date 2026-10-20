@@ -31,5 +31,5 @@ for i in range(1, len(lines) - 1, 3):
     near = abs(tr - tgt) < 0x7FF00000
     good = ok and insn_ok and back and near
     fails += not good
-    print(f"{name:24s} patch->wrapper {ok}  replay {insn_ok}  jmp-back {back}  within2GB {near}  => {'OK' if good else 'FAIL'}")
+    print(f"{name:24s} patch->dest {ok}  replay {insn_ok}  jmp-back {back}  within2GB {near}  => {'OK' if good else 'FAIL'}")
 print("ALL OK" if not fails else f"{fails} FAILED")

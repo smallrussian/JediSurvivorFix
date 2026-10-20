@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from jsre import Image  # noqa: E402
+import sysyms  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("log")
@@ -34,7 +35,8 @@ for line in open(os.path.join(os.path.dirname(__file__), "..", "re", "names.tsv"
 
 mods, frames, hitches = {}, {}, {}
 events = collections.defaultdict(list)
-samples = collections.defaultdict(list)
+samples = collections.defaultdict(list)       # game thread
+tsamples = {"S": samples, "SR": collections.defaultdict(list), "SH": collections.defaultdict(list)}
 for line in open(a.log, encoding="utf-8", errors="replace"):
     p = line.split()
     if not p:
@@ -50,12 +52,12 @@ for line in open(a.log, encoding="utf-8", errors="replace"):
         hitches[int(p[1])] = float(p[2])
     elif k == "E":
         events[int(p[1])].append((p[2], float(p[3]), float(p[4]), int(p[5])))
-    elif k == "S":
+    elif k in ("S", "SR", "SH"):
         stack = []
         for fr in p[3:]:
             m, r = fr.split(":")
             stack.append((mods.get(int(m), "?") if m != "?" else "?", int(r, 16)))
-        samples[int(p[1])].append((float(p[2]), stack))
+        tsamples[k][int(p[1])].append((float(p[2]), stack))
 
 _symcache = {}
 
@@ -69,16 +71,16 @@ def sym(mod, rva):
         root = img.func_root(va) or va
         s = names.get(root) or f"sub_{root:x}"
     else:
-        s = f"{mod}+{rva:x}"
+        s = sysyms.sym(mod, rva)
     _symcache[key] = s
     return s
 
 
-def show_profile(frame_ids, title):
+def show_profile(frame_ids, title, kind="S"):
     incl, excl = collections.Counter(), collections.Counter()
     total = 0
     for f in frame_ids:
-        for _, st in samples.get(f, []):
+        for _, st in tsamples[kind].get(f, []):
             total += 1
             syms = [sym(m, r) for m, r in st]
             if syms:
@@ -111,9 +113,12 @@ if ev:
     for name, d in sorted(ev.items(), key=lambda kv: -sum(kv[1])):
         print(f"  {name:26s} n={len(d):5d}  total {sum(d):9.1f} ms  max {max(d):7.2f} ms")
 
-show_profile(list(hitches), "all hitch frames")
+THREADS = (("S", "game thread"), ("SR", "render thread"), ("SH", "RHI thread"))
+for kind, tname in THREADS:
+    show_profile(list(hitches), f"all hitch frames, {tname}", kind)
 for f, ms in sorted(hitches.items(), key=lambda kv: -kv[1])[: a.frames]:
     print(f"\n#### frame {f}: {ms:.1f} ms")
     for name, st, dur, depth in events.get(f, []):
         print(f"  event {'  ' * depth}{name} @+{st:.1f} ms for {dur:.2f} ms")
-    show_profile([f], f"frame {f}")
+    for kind, tname in THREADS:
+        show_profile([f], f"frame {f}, {tname}", kind)

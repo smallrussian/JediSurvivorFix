@@ -1,0 +1,108 @@
+// Engine fixes that replace whole functions.
+//
+// FIX 1: FGameplayTagContainer::AppendTags (exe 0x142F80710)
+// ------------------------------------------------------------
+// Stock UE 4.26:
+//     GameplayTags.Reserve(GameplayTags.Num() + Other.GameplayTags.Num());
+//     ParentTags.Reserve(ParentTags.Num() + Other.ParentTags.Num());
+//     for (tag : Other.GameplayTags) GameplayTags.AddUnique(tag);   // linear scan each
+//     for (tag : Other.ParentTags)   ParentTags.AddUnique(tag);
+// That is O(N*M). Jedi: Survivor merges very large world-state tag containers
+// while restoring level state (URsSaveGameManager path) and rebuilds the merged
+// cache once per world-state definition, which measured 1.1 s of a 1.6 s hitch.
+//
+// Replacement: identical result (same order, same 8-byte equality as
+// TArray<FGameplayTag>::AddUnique on an 8-byte FName) in O(N+M) using a
+// temporary open-addressing hash set. Small merges keep the linear path.
+#include "jsfix.h"
+
+namespace jsfix {
+
+struct TagArray {          // TArray<FGameplayTag>; FGameplayTag == FName == 8 bytes in this build
+    uint64_t* data;
+    int32_t num;
+    int32_t max;
+};
+struct TagContainer {      // FGameplayTagContainer
+    TagArray tags;         // GameplayTags
+    TagArray parents;      // ParentTags
+};
+
+// exe 0x140ABA260: TArray<8-byte>::ResizeTo(int32 NewMax, bool bAllowQuantize) (FMemory::Realloc)
+using ResizeToFn = void (*)(TagArray*, int32_t, bool);
+static ResizeToFn s_resizeTo = nullptr;
+
+static constexpr uint64_t kEmpty = 0xFFFFFFFFFFFFFFFFull;   // FName {0xFFFFFFFF,0xFFFFFFFF} never occurs
+static constexpr int64_t kLinearLimit = 4096;               // N*M below this: linear is faster
+
+static inline uint64_t Mix(uint64_t x) {
+    x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x ^= x >> 33;
+    return x;
+}
+
+// Append every element of src not already present in dst, preserving order.
+// dst must already have capacity for dst->num + src->num.
+static void AppendUnique(TagArray* dst, const uint64_t* src, int32_t srcNum) {
+    if (srcNum <= 0) return;
+    const int64_t work = (int64_t)(dst->num > 0 ? dst->num : 1) * srcNum;
+    if (work <= kLinearLimit) {
+        for (int32_t i = 0; i < srcNum; ++i) {
+            uint64_t v = src[i];
+            bool found = false;
+            for (int32_t j = 0; j < dst->num; ++j)
+                if (dst->data[j] == v) { found = true; break; }
+            if (!found) dst->data[dst->num++] = v;
+        }
+        return;
+    }
+    uint32_t cap = 16;
+    while (cap < (uint32_t)(dst->num + srcNum) * 2u) cap <<= 1;
+    auto* set = (uint64_t*)HeapAlloc(GetProcessHeap(), 0, cap * sizeof(uint64_t));
+    if (!set) {  // out of memory: fall back to the stock algorithm
+        for (int32_t i = 0; i < srcNum; ++i) {
+            uint64_t v = src[i]; bool found = false;
+            for (int32_t j = 0; j < dst->num; ++j) if (dst->data[j] == v) { found = true; break; }
+            if (!found) dst->data[dst->num++] = v;
+        }
+        return;
+    }
+    for (uint32_t i = 0; i < cap; ++i) set[i] = kEmpty;
+    const uint32_t mask = cap - 1;
+    auto insert = [&](uint64_t v) -> bool {  // true if newly inserted
+        uint32_t h = (uint32_t)Mix(v) & mask;
+        while (set[h] != kEmpty) {
+            if (set[h] == v) return false;
+            h = (h + 1) & mask;
+        }
+        set[h] = v;
+        return true;
+    };
+    for (int32_t j = 0; j < dst->num; ++j) insert(dst->data[j]);
+    for (int32_t i = 0; i < srcNum; ++i)
+        if (insert(src[i])) dst->data[dst->num++] = src[i];
+    HeapFree(GetProcessHeap(), 0, set);
+}
+
+static void Reserve(TagArray* a, int32_t n) {
+    if (n > a->max) s_resizeTo(a, n, false);   // exactly what the original does
+}
+
+// Replacement for exe 0x142F80710 (MS x64 ABI: rcx = this, rdx = &Other).
+extern "C" void jsfix_AppendTags(TagContainer* self, const TagContainer* other) {
+    Reserve(&self->tags, self->tags.num + other->tags.num);
+    Reserve(&self->parents, self->parents.num + other->parents.num);
+    // Read other's pointers after Reserve: if self == other, Reserve may have moved the data.
+    AppendUnique(&self->tags, other->tags.data, other->tags.num);
+    AppendUnique(&self->parents, other->parents.data, other->parents.num);
+}
+
+void FixesInit(uintptr_t exeBase) {
+    s_resizeTo = (ResizeToFn)(exeBase + 0xABA260);
+}
+
+void* ReplacementFor(const char* hookName) {
+    if (!lstrcmpA(hookName, "GameplayTags_AppendTags")) return g_cfg.fixAppendTags ? (void*)&jsfix_AppendTags : nullptr;
+    return nullptr;
+}
+
+}  // namespace jsfix

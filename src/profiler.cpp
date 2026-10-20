@@ -145,15 +145,22 @@ static const RUNTIME_FUNCTION* FindFunction(const Module& m, uintptr_t pc) {
 // ---------------------------------------------------------------- samples
 struct Sample {
     uint64_t frame, t;
+    uint8_t thread;          // 0 = game, 1 = render, 2 = RHI
     uint16_t depth;
     uint16_t mod[64];
     uint32_t rva[64];
 };
-static constexpr uint32_t kSampleRing = 1 << 13;  // ~8 s at 1 kHz
+static constexpr uint32_t kSampleRing = 1 << 15;  // ~10 s at 1 kHz x 3 threads
 static Sample* s_samples = nullptr;
 static uint64_t s_sampleHead = 0;
 
-static uint64_t s_stackLow = 0, s_stackHigh = 0;
+// Threads we sample. Game thread comes from the UGameEngine::Tick hook; render
+// and RHI threads from engine globals found in StartRenderingThread (0x142DDA300):
+//   GRenderingThread (FRunnableThread*) @ exe+0x68AF7D8, ThreadID at +0x44
+//   GRHIThreadId (uint32)               @ exe+0x68AF7F0
+struct Target { DWORD tid = 0; HANDLE h = nullptr; uint64_t stackLow = 0, stackHigh = 0; };
+static Target s_targets[3];
+static uint64_t s_stackLow = 0, s_stackHigh = 0;   // of the thread currently being unwound
 
 // Unwind the suspended game thread's stack from a copy of its context.
 // Every stack read is bounds-checked against the thread's stack reservation.
@@ -186,17 +193,44 @@ static void Unwind(CONTEXT ctx, Sample& s) {
 typedef LONG(NTAPI* NtQueryInformationThread_t)(HANDLE, int, PVOID, ULONG, PULONG);
 struct THREAD_BASIC_INFORMATION_ { LONG ExitStatus; PVOID TebBaseAddress; PVOID UniqueProcess, UniqueThread; ULONG_PTR AffinityMask; LONG Priority, BasePriority; };
 
-static bool QueryStackRange(HANDLE th) {
+static bool QueryStackRange(Target& t) {
     static auto q = (NtQueryInformationThread_t)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread");
     THREAD_BASIC_INFORMATION_ tbi{};
-    if (!q || q(th, 0, &tbi, sizeof tbi, nullptr) < 0 || !tbi.TebBaseAddress) return false;
+    if (!q || q(t.h, 0, &tbi, sizeof tbi, nullptr) < 0 || !tbi.TebBaseAddress) return false;
     auto* tib = (NT_TIB*)tbi.TebBaseAddress;
-    s_stackHigh = (uint64_t)tib->StackBase;
+    t.stackHigh = (uint64_t)tib->StackBase;
     // StackLimit only covers committed pages; allow the whole reservation.
     MEMORY_BASIC_INFORMATION mbi{};
     VirtualQuery((void*)((uintptr_t)tib->StackBase - 1), &mbi, sizeof mbi);
-    s_stackLow = (uint64_t)mbi.AllocationBase;
+    t.stackLow = (uint64_t)mbi.AllocationBase;
     return true;
+}
+
+static void SetTarget(int i, DWORD tid) {
+    Target& t = s_targets[i];
+    if (tid == t.tid) return;
+    if (t.h) CloseHandle(t.h);
+    t = Target{};
+    if (!tid) return;
+    t.h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
+    if (!t.h || !QueryStackRange(t)) {
+        if (t.h) CloseHandle(t.h);
+        t = Target{};
+        Logf("profiler: cannot open thread %lu (slot %d)\n", tid, i);
+        return;
+    }
+    t.tid = tid;
+    static const char* kNames[3] = {"game", "render", "rhi"};
+    Logf("profiler: sampling %s thread %lu\n", kNames[i], tid);
+}
+
+static void DiscoverRenderThreads() {
+    if (!g_cfg.sampleRenderThreads || !BuildMatches()) return;
+    auto* rt = *(uint8_t**)(g_exeBase + 0x68AF7D8);           // GRenderingThread
+    DWORD renderTid = rt ? *(DWORD*)(rt + 0x44) : 0;           // FRunnableThread::ThreadID
+    DWORD rhiTid = *(DWORD*)(g_exeBase + 0x68AF7F0);           // GRHIThreadId
+    SetTarget(1, renderTid);
+    SetTarget(2, rhiTid != renderTid ? rhiTid : 0);
 }
 
 // ---------------------------------------------------------------- reporting
@@ -229,8 +263,9 @@ static void ReportFrames() {
         while (s_sampleTail < s_sampleHead && s_samples[s_sampleTail % kSampleRing].frame <= f) {
             const Sample& s = s_samples[s_sampleTail % kSampleRing];
             if (hitch && s.frame == f) {
+                static const char* kTag[3] = {"S", "SR", "SH"};
                 char line[64 * 16 + 64];
-                int n = snprintf(line, sizeof line, "S %llu %.3f", (unsigned long long)f, (s.t - t0) * g_qpcToUs / 1000.0);
+                int n = snprintf(line, sizeof line, "%s %llu %.3f", kTag[s.thread], (unsigned long long)f, (s.t - t0) * g_qpcToUs / 1000.0);
                 for (int i = 0; i < s.depth && n < (int)sizeof line - 24; ++i)
                     n += snprintf(line + n, sizeof line - n, s.mod[i] == 0xFFFF ? " ?:%x" : " %u:%x", s.mod[i], s.rva[i]);
                 Logf("%s\n", line);
@@ -245,42 +280,51 @@ static void ReportFrames() {
 static std::atomic<bool> s_run{false};
 static HANDLE s_thread = nullptr;
 
+static void SampleOne(int i) {
+    Target& tg = s_targets[i];
+    if (!tg.h) return;
+    CONTEXT ctx;
+    ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    if (SuspendThread(tg.h) == (DWORD)-1) { SetTarget(i, 0); return; }   // thread exited
+    // Unwind while suspended so the stack is consistent. Unwind() takes no
+    // locks and allocates nothing, so it cannot deadlock against anything
+    // the suspended thread holds.
+    if (GetThreadContext(tg.h, &ctx)) {
+        Sample& s = s_samples[s_sampleHead % kSampleRing];
+        s.frame = s_frame.load(std::memory_order_acquire);
+        s.t = Qpc();
+        s.thread = (uint8_t)i;
+        s_stackLow = tg.stackLow;
+        s_stackHigh = tg.stackHigh;
+        Unwind(ctx, s);
+        ++s_sampleHead;
+    }
+    ResumeThread(tg.h);
+}
+
 static DWORD WINAPI SamplerMain(void*) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     // wait for the first game frame to learn the game thread id
     while (s_run && s_gameTid.load() == 0) Sleep(50);
     if (!s_run) return 0;
-    DWORD tid = s_gameTid.load();
-    HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
-    if (!th || !QueryStackRange(th)) { Logf("profiler: cannot open game thread %lu\n", tid); return 0; }
-    Logf("profiler: sampling game thread %lu every %u us, hitch >= %u ms\n", tid, g_cfg.sampleIntervalUs, g_cfg.hitchThresholdMs);
+    SetTarget(0, s_gameTid.load());
+    if (!s_targets[0].h) return 0;
+    Logf("profiler: every %u us, hitch >= %u ms\n", g_cfg.sampleIntervalUs, g_cfg.hitchThresholdMs);
 
     // high resolution waitable timer (Win10 1803+), else Sleep(1)
     HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /*CREATE_WAITABLE_TIMER_HIGH_RESOLUTION*/, TIMER_ALL_ACCESS);
     if (!timer) timeBeginPeriod(1);
-    uint64_t lastFlush = Qpc();
+    uint64_t lastFlush = Qpc(), lastDiscover = 0;
+    const uint64_t second = (uint64_t)(1e6 / g_qpcToUs);
 
     while (s_run) {
         if (s_modsDirty) RefreshModules();
-        if (g_cfg.sampleIntervalUs) {
-            CONTEXT ctx;
-            ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-            if (SuspendThread(th) != (DWORD)-1) {
-                // Unwind while suspended so the stack is consistent. Unwind() takes
-                // no locks and allocates nothing, so it cannot deadlock against
-                // anything the game thread holds.
-                if (GetThreadContext(th, &ctx)) {
-                    Sample& s = s_samples[s_sampleHead % kSampleRing];
-                    s.frame = s_frame.load(std::memory_order_acquire);
-                    s.t = Qpc();
-                    Unwind(ctx, s);
-                    ++s_sampleHead;
-                }
-                ResumeThread(th);
-            }
-        }
+        uint64_t now = Qpc();
+        if (now - lastDiscover > second / 2) { DiscoverRenderThreads(); lastDiscover = now; }
+        if (g_cfg.sampleIntervalUs)
+            for (int i = 0; i < 3; ++i) SampleOne(i);
         ReportFrames();
-        if (Qpc() - lastFlush > (uint64_t)(1e6 / g_qpcToUs)) { LogFlush(); lastFlush = Qpc(); }
+        if (Qpc() - lastFlush > second) { LogFlush(); lastFlush = Qpc(); }
         if (timer) {
             LARGE_INTEGER due;
             due.QuadPart = -(LONGLONG)g_cfg.sampleIntervalUs * 10;
@@ -291,7 +335,6 @@ static DWORD WINAPI SamplerMain(void*) {
         }
     }
     LogFlush();
-    CloseHandle(th);
     return 0;
 }
 

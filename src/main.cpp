@@ -1,7 +1,7 @@
 // JSFix entry point. Loaded by the game as version.dll (proxy).
 //
 // Install: copy build/version.dll (and optionally JSFix.ini) into
-//   SwGame\Binaries\Win64\
+//   SwGame/Binaries/Win64/
 // Remove:  delete version.dll from that folder.
 #include "jsfix.h"
 #include <cstdio>
@@ -66,6 +66,8 @@ static void LoadConfig() {
     g_cfg.maxStackDepth    = I(L"Profiler", L"MaxStackDepth", g_cfg.maxStackDepth);
     g_cfg.eventMinUs       = I(L"Profiler", L"EventMinUs", g_cfg.eventMinUs);
     g_cfg.logAllFrameTimes = I(L"Profiler", L"LogAllFrameTimes", g_cfg.logAllFrameTimes) != 0;
+    g_cfg.sampleRenderThreads = I(L"Profiler", L"SampleRenderThreads", g_cfg.sampleRenderThreads) != 0;
+    g_cfg.fixAppendTags    = I(L"Fixes", L"FastAppendTags", g_cfg.fixAppendTags) != 0;
 }
 
 static bool CheckGameExe() {
@@ -88,15 +90,16 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         if (!CheckGameExe()) return TRUE;
         g_exeBase = (uintptr_t)GetModuleHandleW(nullptr);
         LoadConfig();
-        if (!g_cfg.profilerEnabled) return TRUE;
+        FixesInit(g_exeBase);
         LogOpen();
-        Logf("JSFix profiler 0.1  exe base %llx\n", (unsigned long long)g_exeBase);
-        Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u\n", g_cfg.hitchThresholdMs,
-             g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs);
+        Logf("JSFix 0.2  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d\n",
+             g_cfg.hitchThresholdMs, g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs,
+             g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags);
         // Patch now: we run during process start-up before any game code,
         // so no thread can be executing the bytes we overwrite.
         if (g_cfg.hooksEnabled) InstallHooks();
-        ProfilerStart();
+        if (g_cfg.profilerEnabled) ProfilerStart();
         LogFlush();
     } else if (reason == DLL_PROCESS_DETACH) {
         ProfilerStop();
