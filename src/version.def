@@ -1,0 +1,19 @@
+LIBRARY version.dll
+EXPORTS
+    GetFileVersionInfoA         = jsfix_fwd_GetFileVersionInfoA         @1
+    GetFileVersionInfoByHandle  = jsfix_fwd_GetFileVersionInfoByHandle  @2
+    GetFileVersionInfoExA       = jsfix_fwd_GetFileVersionInfoExA       @3
+    GetFileVersionInfoExW       = jsfix_fwd_GetFileVersionInfoExW       @4
+    GetFileVersionInfoSizeA     = jsfix_fwd_GetFileVersionInfoSizeA     @5
+    GetFileVersionInfoSizeExA   = jsfix_fwd_GetFileVersionInfoSizeExA   @6
+    GetFileVersionInfoSizeExW   = jsfix_fwd_GetFileVersionInfoSizeExW   @7
+    GetFileVersionInfoSizeW     = jsfix_fwd_GetFileVersionInfoSizeW     @8
+    GetFileVersionInfoW         = jsfix_fwd_GetFileVersionInfoW         @9
+    VerFindFileA                = jsfix_fwd_VerFindFileA                @10
+    VerFindFileW                = jsfix_fwd_VerFindFileW                @11
+    VerInstallFileA             = jsfix_fwd_VerInstallFileA             @12
+    VerInstallFileW             = jsfix_fwd_VerInstallFileW             @13
+    VerLanguageNameA            = jsfix_fwd_VerLanguageNameA            @14
+    VerLanguageNameW            = jsfix_fwd_VerLanguageNameW            @15
+    VerQueryValueA              = jsfix_fwd_VerQueryValueA              @16
+    VerQueryValueW              = jsfix_fwd_VerQueryValueW              @17

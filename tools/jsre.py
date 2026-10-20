@@ -107,6 +107,42 @@ class Image:
             return self.fstarts[i], self.fends[i]
         return None
 
+    def _pdata_entry(self, va):
+        """Raw (begin, end, unwind_rva) RUNTIME_FUNCTION covering va."""
+        rva, size = self.dirs[3]
+        r = self.func_of(va)
+        if not r:
+            return None
+        # locate the matching entry (pdata is sorted by begin address)
+        o = self.off(self.base + rva)
+        lo, hi = 0, size // 12
+        while lo < hi:
+            mid = (lo + hi) // 2
+            b = struct.unpack_from("<I", self.data, o + 12 * mid)[0] + self.base
+            if b < r[0]:
+                lo = mid + 1
+            else:
+                hi = mid
+        return struct.unpack_from("<III", self.data, o + 12 * lo)
+
+    def func_root(self, va):
+        """Follow UNW_FLAG_CHAININFO back to the primary function start.
+        Large MSVC functions are split into chained fragments; this returns
+        the real entry point."""
+        e = self._pdata_entry(va)
+        seen = 0
+        while e and seen < 32:
+            seen += 1
+            ui = self.base + e[2]
+            hdr = self.read(ui, 4)
+            flags = hdr[0] >> 3
+            ncodes = hdr[2]
+            if not flags & 4:
+                return self.base + e[0]
+            p = ui + 4 + 2 * ((ncodes + 1) & ~1)
+            e = struct.unpack("<III", self.read(p, 12))
+        return None
+
     # ---- reference index -------------------------------------------------
     def index(self):
         if self._index is not None:

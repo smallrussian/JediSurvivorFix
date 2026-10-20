@@ -1,0 +1,105 @@
+// Inline hook installer.
+//
+// Targets and their exact prologue bytes come from hook_targets.gen.h
+// (generated offline by tools/gen_hooks.py with capstone). At runtime we only:
+//   1. compare live bytes with the recorded ones (refuse on mismatch),
+//   2. build a trampoline = stolen bytes (+RIP-relative fixups) + jmp back,
+//   3. overwrite the prologue with `jmp [rip+0]; dq wrapper`.
+// The trampoline is allocated within +-2GB of the exe so disp32 fixups fit.
+#include "jsfix.h"
+#include "hook_targets.gen.h"
+#include <cstring>
+
+void* jsfix_trampolines[16] = {};  // declared extern "C" in jsfix.h
+
+namespace jsfix {
+
+static constexpr int kMaxHooks = 16;
+static const int kNumTargets = (int)(sizeof(kHookTargets) / sizeof(kHookTargets[0]));
+static_assert(sizeof(kHookTargets) / sizeof(kHookTargets[0]) <= kMaxHooks, "too many hooks");
+
+const char* HookName(int id) { return (id >= 0 && id < kNumTargets) ? kHookTargets[id].name : "?"; }
+int HookCount() { return kNumTargets; }
+
+// Reserve one RWX page block close to the image for all trampolines.
+static uint8_t* AllocNear(uintptr_t target, size_t size) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    const uintptr_t gran = si.dwAllocationGranularity;
+    // search downward from the image base, then upward past its end
+    for (uintptr_t a = (target & ~(gran - 1)) - gran; a > target - 0x7FF00000ull; a -= gran) {
+        if (void* p = VirtualAlloc((void*)a, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE)) return (uint8_t*)p;
+    }
+    for (uintptr_t a = (target + 0x08000000ull) & ~(gran - 1); a < target + 0x7FF00000ull; a += gran) {
+        if (void* p = VirtualAlloc((void*)a, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE)) return (uint8_t*)p;
+    }
+    return nullptr;
+}
+
+static void WriteAbsJmp(uint8_t* at, uintptr_t dest) {
+    at[0] = 0xFF; at[1] = 0x25;            // jmp qword ptr [rip+0]
+    *(uint32_t*)(at + 2) = 0;
+    *(uint64_t*)(at + 6) = dest;
+}
+
+// The analyzed build (see re/notes/01-triage.md). Anything else: no hooks.
+static constexpr uint32_t kExpectedTimestamp = 1725904024;   // 2024-09-09
+static constexpr uint32_t kExpectedSizeOfImage = 0x722b000;
+
+static bool IsExpectedBuild() {
+    auto* dos = (IMAGE_DOS_HEADER*)g_exeBase;
+    auto* nt = (IMAGE_NT_HEADERS64*)(g_exeBase + dos->e_lfanew);
+    if (nt->FileHeader.TimeDateStamp != kExpectedTimestamp || nt->OptionalHeader.SizeOfImage != kExpectedSizeOfImage) {
+        Logf("hooks: unsupported game build (timestamp %u, image size 0x%x); hooks disabled\n",
+             (unsigned)nt->FileHeader.TimeDateStamp, (unsigned)nt->OptionalHeader.SizeOfImage);
+        return false;
+    }
+    return true;
+}
+
+bool InstallHooks() {
+    if (!IsExpectedBuild()) return false;
+    uint8_t* pool = AllocNear(g_exeBase, 0x1000);
+    if (!pool) { Logf("hooks: could not allocate trampoline memory near image\n"); return false; }
+
+    int installed = 0;
+    for (int i = 0; i < kNumTargets; ++i) {
+        const HookTarget& t = kHookTargets[i];
+        uint8_t* target = (uint8_t*)(g_exeBase + t.rva);
+        if (memcmp(target, t.bytes, t.steal) != 0) {
+            Logf("hooks: %-24s SKIPPED (bytes differ: different game build?)\n", t.name);
+            continue;
+        }
+        // trampoline: stolen instructions, then jmp back to target+steal
+        uint8_t* tr = pool + i * 64;
+        memcpy(tr, target, t.steal);
+        for (int f = 0; f < t.nfix; ++f) {
+            const RipFix& fx = t.fix[f];
+            int32_t* disp = (int32_t*)(tr + fx.insn_off + fx.disp_off);
+            uintptr_t abs = (uintptr_t)target + fx.insn_off + fx.insn_len + *disp;
+            intptr_t nd = (intptr_t)abs - (intptr_t)(tr + fx.insn_off + fx.insn_len);
+            if (nd != (int32_t)nd) { Logf("hooks: %s rip fixup out of range\n", t.name); goto next; }
+            *disp = (int32_t)nd;
+        }
+        WriteAbsJmp(tr + t.steal, (uintptr_t)target + t.steal);
+        jsfix_trampolines[i] = tr;
+
+        {
+            DWORD old;
+            if (!VirtualProtect(target, t.steal, PAGE_EXECUTE_READWRITE, &old)) goto next;
+            uint8_t patch[32];
+            memset(patch, 0x90, sizeof patch);   // NOP-fill the remainder of the stolen bytes
+            WriteAbsJmp(patch, (uintptr_t)jsfix_wrappers[i]);
+            memcpy(target, patch, t.steal);
+            VirtualProtect(target, t.steal, old, &old);
+            FlushInstructionCache(GetCurrentProcess(), target, t.steal);
+        }
+        ++installed;
+        Logf("hooks: %-24s ok  (exe+0x%x)\n", t.name, t.rva);
+    next:;
+    }
+    Logf("hooks: %d/%d installed\n", installed, kNumTargets);
+    return installed > 0;
+}
+
+}  // namespace jsfix

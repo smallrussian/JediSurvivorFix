@@ -1,0 +1,12 @@
+# va	name	confidence	evidence
+14355b210	UGameEngine::Tick	high	"Negative delta time!" check; calls RsStreamingManager tick (vtbl+0x280) gated by respawn.StreamingManagerTickLocation
+141edfa10	CollectGarbageInternal	medium	reads gc.AllowParallelGC, gc.IncrementalBeginDestroyEnabled, gc.FlushStreamingOnGC
+141edf450	IncrementalPurgeGarbage	medium	reads gc.MultithreadedDestructionEnabled
+141ece5b0	UEngine::ConditionalCollectGarbage(Rs)	low	reads respawn.AdjustDeltaTimeAfterGC, gc.AllowParallelGC, gc.FlushStreamingOnGC
+141eed3e0	TryCollectGarbage(Rs wrapper?)	low	reads gc.NumRetriesBeforeForcingGC + gc.FlushStreamingOnGC; returns bool
+14389e410	URsStreamingManager::TryRunGC	medium	calls 141eed3e0; on success sets GC phase 2, else sets retry flag (+0x209)
+14389e450	URsStreamingManager::ForceRunGC	medium	CollectGarbageInternal(0,false) then GC phase 3
+14388a540	FRsStreamingGCState::SetPhase	low	called with this+0x1f8 and phase 2/3
+1438affb0	URsStreamingManager::Get(World)	low	called from UGameEngine::Tick with world; result used for vtbl+0x280 tick
+141d59c30	GetGameThreadTimeslicingProfile	high	returns "GameThreadTimeslicing_PC_VSync" / "_PC_Dynamic" based on r.VSync
+141c35ed0	IConsoleManager::SetupSingleton	high	called when IConsoleManager::Singleton (1468700b0) is null in every cvar registration

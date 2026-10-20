@@ -2,5 +2,3 @@ __pycache__/
 *.gpr
 *.rep/
 build/
-*.dll
-*.exe

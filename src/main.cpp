@@ -1,0 +1,105 @@
+// JSFix entry point. Loaded by the game as version.dll (proxy).
+//
+// Install: copy build/version.dll (and optionally JSFix.ini) into
+//   SwGame\Binaries\Win64\
+// Remove:  delete version.dll from that folder.
+#include "jsfix.h"
+#include <cstdio>
+#include <cstdarg>
+
+namespace jsfix {
+
+Config g_cfg;
+HMODULE g_self = nullptr;
+uintptr_t g_exeBase = 0;
+
+static CRITICAL_SECTION s_logLock;
+static FILE* s_log = nullptr;
+
+static void ExeDir(wchar_t* out, DWORD n) {
+    GetModuleFileNameW(nullptr, out, n);
+    wchar_t* slash = wcsrchr(out, L'\\');
+    if (slash) slash[1] = 0;
+}
+
+void LogOpen() {
+    InitializeCriticalSection(&s_logLock);
+    wchar_t path[MAX_PATH];
+    ExeDir(path, MAX_PATH);
+    lstrcatW(path, L"JSFix");
+    CreateDirectoryW(path, nullptr);
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    wchar_t file[64];
+    swprintf(file, 64, L"\\hitches_%04d%02d%02d_%02d%02d%02d.log", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    lstrcatW(path, file);
+    s_log = _wfopen(path, L"wb");
+    if (s_log) setvbuf(s_log, nullptr, _IOFBF, 1 << 20);
+}
+
+void Logf(const char* fmt, ...) {
+    if (!s_log) return;
+    EnterCriticalSection(&s_logLock);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(s_log, fmt, ap);
+    va_end(ap);
+    LeaveCriticalSection(&s_logLock);
+}
+
+void LogFlush() {
+    if (!s_log) return;
+    EnterCriticalSection(&s_logLock);
+    fflush(s_log);
+    LeaveCriticalSection(&s_logLock);
+}
+
+static void LoadConfig() {
+    wchar_t ini[MAX_PATH];
+    ExeDir(ini, MAX_PATH);
+    lstrcatW(ini, L"JSFix.ini");
+    auto I = [&](const wchar_t* sec, const wchar_t* key, int def) { return (int)GetPrivateProfileIntW(sec, key, def, ini); };
+    g_cfg.profilerEnabled  = I(L"Profiler", L"Enabled", g_cfg.profilerEnabled) != 0;
+    g_cfg.hooksEnabled     = I(L"Profiler", L"Hooks", g_cfg.hooksEnabled) != 0;
+    g_cfg.sampleIntervalUs = I(L"Profiler", L"SampleIntervalUs", g_cfg.sampleIntervalUs);
+    g_cfg.hitchThresholdMs = I(L"Profiler", L"HitchThresholdMs", g_cfg.hitchThresholdMs);
+    g_cfg.maxStackDepth    = I(L"Profiler", L"MaxStackDepth", g_cfg.maxStackDepth);
+    g_cfg.eventMinUs       = I(L"Profiler", L"EventMinUs", g_cfg.eventMinUs);
+    g_cfg.logAllFrameTimes = I(L"Profiler", L"LogAllFrameTimes", g_cfg.logAllFrameTimes) != 0;
+}
+
+static bool CheckGameExe() {
+    // Only act inside the game itself (version.dll may be loaded by other tools from this folder).
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const wchar_t* name = wcsrchr(exe, L'\\');
+    return name && lstrcmpiW(name + 1, L"JediSurvivor.exe") == 0;
+}
+
+}  // namespace jsfix
+
+using namespace jsfix;
+
+BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_self = inst;
+        DisableThreadLibraryCalls(inst);
+        if (!LoadRealVersionDll()) return FALSE;
+        if (!CheckGameExe()) return TRUE;
+        g_exeBase = (uintptr_t)GetModuleHandleW(nullptr);
+        LoadConfig();
+        if (!g_cfg.profilerEnabled) return TRUE;
+        LogOpen();
+        Logf("JSFix profiler 0.1  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u\n", g_cfg.hitchThresholdMs,
+             g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs);
+        // Patch now: we run during process start-up before any game code,
+        // so no thread can be executing the bytes we overwrite.
+        if (g_cfg.hooksEnabled) InstallHooks();
+        ProfilerStart();
+        LogFlush();
+    } else if (reason == DLL_PROCESS_DETACH) {
+        ProfilerStop();
+    }
+    return TRUE;
+}
