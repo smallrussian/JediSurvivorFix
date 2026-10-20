@@ -10,7 +10,7 @@
 #include "hook_targets.gen.h"
 #include <cstring>
 
-void* jsfix_trampolines[16] = {};  // declared extern "C" in jsfix.h
+void* jsfix_trampolines[kMaxWrappers] = {};  // declared extern "C" in jsfix.h
 
 namespace jsfix {
 
@@ -18,7 +18,11 @@ static constexpr int kMaxHooks = 16;
 static const int kNumTargets = (int)(sizeof(kHookTargets) / sizeof(kHookTargets[0]));
 static_assert(sizeof(kHookTargets) / sizeof(kHookTargets[0]) <= kMaxHooks, "too many hooks");
 
-const char* HookName(int id) { return (id >= 0 && id < kNumTargets) ? kHookTargets[id].name : "?"; }
+const char* HookName(int id) {
+    if (id >= 0 && id < kNumTargets) return kHookTargets[id].name;
+    if (const char* s = StreamHookName((uint32_t)id)) return s;
+    return "?";
+}
 int HookId(const char* name) {
     for (int i = 0; i < kNumTargets; ++i)
         if (!lstrcmpA(kHookTargets[i].name, name)) return i;

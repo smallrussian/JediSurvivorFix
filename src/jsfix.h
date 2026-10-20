@@ -22,6 +22,12 @@ struct Config {
     uint32_t bufferPoolMaxAllocKB = 2048; // D3D12 default-buffer pool max sub-allocation (stock 512); 0 = stock
     uint32_t bufferPoolSizeMB  = 16;      // D3D12 default-buffer pool size (stock 8); 0 = stock
     uint32_t uploadPageSizeMB  = 16;      // D3D12 upload fast-allocator page size (stock 4); 0 = stock
+    // streaming (stream.cpp)
+    bool     streamHooks       = true;    // wrap streaming state tables (timing)
+    uint32_t stateMinUs        = 250;     // log streaming state calls at least this long
+    bool     enforceDeadline   = true;    // defer level steps once the frame deadline passed
+    uint32_t maxDeferFrames    = 4;       // never defer a level more than this many frames in a row
+    uint32_t maxComponentBatch = 4;       // cap components per IncrementalUpdateComponents call (0 = stock)
 };
 
 extern Config g_cfg;
@@ -37,7 +43,7 @@ inline uint64_t RetAddr(const HookRegs* r) { return *(const uint64_t*)((const ui
 inline uint64_t StackArg(const HookRegs* r, int n /*5..12*/) { return *(const uint64_t*)((const uint8_t*)r + 0xB0 + (n - 5) * 8); }
 
 // ---- events (any thread -> sampler thread -> log) -------------------------
-enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4 };
+enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5 };
 enum D3DApi : uint16_t {
     API_CreateCommittedResource, API_CreatePlacedResource, API_CreateHeap,
     API_CreateCommittedResource1, API_CreateHeap1, API_CreateReservedResource,
@@ -81,6 +87,14 @@ void* ReplacementFor(const char* hookName);  // nullptr = not replaced / disable
 struct TagStats { uint64_t calls, sumDst, sumSrc, maxDst, qpc; };
 void TagStatsTake(TagStats& out);           // read and reset
 
+// stream.cpp
+void InstallStreamTableHooks();
+bool IsStreamHook(uint32_t id);
+const char* StreamHookName(uint32_t id);
+bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch);
+void StreamExit(uint32_t id, HookRegs* r, uint64_t* scratch, uint64_t start, uint64_t end);
+void StreamCountersTake(uint64_t& deferred, uint64_t& forced);
+
 // d3dhooks.cpp
 void InstallD3D12Hooks();                    // call after the game created its device
 
@@ -95,7 +109,8 @@ extern double g_qpcToUs;
 }  // namespace jsfix
 
 // Called from the asm wrappers (C linkage).
-extern "C" void jsfix_on_enter(uint32_t id, jsfix::HookRegs* regs);
-extern "C" void jsfix_on_exit(uint32_t id, jsfix::HookRegs* regs, uint64_t ret);
-extern "C" void* jsfix_trampolines[16];
-extern "C" void* jsfix_wrappers[16];
+constexpr int kMaxWrappers = 64;          // ids 0..15 exe hooks, 16..63 streaming table wrappers
+extern "C" int jsfix_on_enter(uint32_t id, jsfix::HookRegs* regs);      // nonzero = skip original
+extern "C" uint64_t jsfix_on_exit(uint32_t id, jsfix::HookRegs* regs, uint64_t ret);  // returns rax to hand back
+extern "C" void* jsfix_trampolines[kMaxWrappers];
+extern "C" void* jsfix_wrappers[kMaxWrappers];

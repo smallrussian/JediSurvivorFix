@@ -3,19 +3,21 @@
 #include <cstdio>
 #include <cstdint>
 #include <cmath>
-extern "C" void* jsfix_trampolines[16];
-extern "C" void* jsfix_wrappers[16];
+extern "C" void* jsfix_trampolines[64];
+extern "C" void* jsfix_wrappers[64];
 struct HookRegs { uint64_t rcx, rdx, r8, r9; uint8_t xmm[4][16]; };
 static int enters = 0, exits = 0;
 static uint64_t seen_rcx, seen_r9, seen_arg5, seen_ret, seen_retaddr;
-extern "C" void jsfix_on_enter(uint32_t id, HookRegs* r) {
+static int skip_id = -1; static uint64_t override_ret = 0;
+extern "C" int jsfix_on_enter(uint32_t id, HookRegs* r) {
     enters++; volatile double x = std::sqrt((double)id + 2.0); (void)x;
     seen_rcx = r->rcx; seen_r9 = r->r9;
     seen_arg5 = *(uint64_t*)((uint8_t*)r + 0xB0);
     seen_retaddr = *(uint64_t*)((uint8_t*)r + 0x88);
+    return (int)id == skip_id;
 }
-extern "C" void jsfix_on_exit(uint32_t id, HookRegs*, uint64_t ret) { exits++; seen_ret = ret; volatile double x = std::sin((double)id); (void)x; }
-void* jsfix_trampolines[16];
+extern "C" uint64_t jsfix_on_exit(uint32_t id, HookRegs*, uint64_t ret) { exits++; seen_ret = ret; volatile double x = std::sin((double)id); (void)x; return override_ret ? override_ret : ret; }
+void* jsfix_trampolines[64];
 
 // like UGameEngine::Tick(this, float, bool) plus extra stack args
 static int64_t f_int(void* self, float dt, bool idle, int64_t a4, int64_t a5, int64_t a6, double a7, int64_t a8,
@@ -51,6 +53,24 @@ int main() {
     printf("struct return via hidden ptr: %s\n", okb ? "OK" : "FAIL"); fails += !okb;
 
     printf("enter/exit callbacks: %d/%d %s\n", enters, exits, enters == 3 && exits == 3 ? "OK" : "FAIL"); fails += !(enters == 3 && exits == 3);
+    // skip path: original must not run, result 0, no on_exit
+    static int calls = 0;
+    struct L { static int64_t f(int64_t a) { calls++; return a + 1; } };
+    jsfix_trampolines[40] = (void*)&L::f;
+    auto w40 = (int64_t(*)(int64_t))jsfix_wrappers[40];
+    int ex0 = exits;
+    skip_id = 40;
+    int64_t rs = w40(5);
+    skip_id = -1;
+    bool skipOk = rs == 0 && calls == 0 && exits == ex0;
+    printf("skip path (wrapper 40): ret=%lld calls=%d %s\n", (long long)rs, calls, skipOk ? "OK" : "FAIL");
+    fails += !skipOk;
+    override_ret = 777;
+    int64_t ro = w40(5);
+    override_ret = 0;
+    bool ovOk = ro == 777 && calls == 1;
+    printf("return override (wrapper 40): ret=%lld %s\n", (long long)ro, ovOk ? "OK" : "FAIL");
+    fails += !ovOk;
     printf(fails ? "FAILED\n" : "ALL PASSED\n");
     return fails;
 }

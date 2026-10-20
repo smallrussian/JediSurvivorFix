@@ -1,0 +1,171 @@
+// Streaming state-machine instrumentation and scheduling (v0.5).
+//
+// Respawn's world streaming runs three nested state machines dispatched through
+// function-pointer tables in .data (re/notes/09, re/reconstruct/RsStreamingManager.cpp):
+//   manager state   0x146A631A0   fn(URsStreamingManager*, float DeltaTime)
+//   level step      0x146A62F10   fn(FRsLevelMachine*, double Deadline)
+//   activation sub  0x146A63020   fn(FRsLevelMachine*, double Deadline)
+// The tables are filled by static initialisers, so we swap entries on the first
+// engine tick (game thread — the only thread that uses them). Each entry is routed
+// through a generic asm wrapper (ids 16..63) whose "trampoline" is simply the
+// original function pointer.
+//
+// Changes behind JSFix.ini [Streaming]:
+//   EnforceDeadline    level steps (except states 9/10, which already check) are deferred
+//                      to a later frame when the frame's streaming deadline has passed.
+//                      Never deferred: blocking levels, while a streaming pause is active,
+//                      or after MaxDeferFrames consecutive deferrals (no starvation).
+//   MaxComponentBatch  clamps the component batch used by activation sub-state 4
+//                      (ULevel::IncrementalUpdateComponents) so one unit is smaller.
+#include "jsfix.h"
+#include <cstdio>
+#include <cstring>
+
+namespace jsfix {
+
+static constexpr int kFirstId = 16;
+struct TableSpec { const char* prefix; uint32_t rva; int count; int kind; };
+static const TableSpec kTables[] = {
+    {"Mgr", 0x6A631A0, 12, 0},   // manager state
+    {"Lvl", 0x6A62F10, 20, 1},   // per-level step
+    {"Sub", 0x6A63020, 16, 2},   // level activation sub-state
+};
+
+struct StreamHook { int8_t kind = -1; int8_t index = 0; };
+static StreamHook s_hooks[kMaxWrappers];
+static char s_names[kMaxWrappers][12];
+static bool s_installed = false;
+
+// FPlatformTime::Seconds() as the game computes it (0x1438798D0)
+static double* s_secPerCycle = nullptr;
+static double* s_startTime = nullptr;
+static double s_bias = 16777216.0;
+static double GameSeconds() {
+    return (double)Qpc() * *s_secPerCycle + s_bias - *s_startTime;
+}
+
+// level-machine layout (see RsStreamingManager.cpp)
+//   machine+0x10 -> FRsStreamingLevel*;  level->vtable[0x288/8]() -> URsStreamingManager*
+//   level+0x28B bIsBlocking;  manager+0x202 bStreamingPaused;  manager+0x1E8 ComponentBatchSize
+static uint8_t* LevelOf(const HookRegs* r) { return r->rcx ? *(uint8_t**)((uint8_t*)r->rcx + 0x10) : nullptr; }
+static uint8_t* ManagerOf(uint8_t* level) {
+    if (!level) return nullptr;
+    using GetFn = uint8_t* (*)(void*);
+    auto fn = (GetFn)(*(void***)level)[0x288 / 8];
+    return fn(level);
+}
+
+// starvation guard: consecutive deferrals per level (tiny open-addressing table)
+struct DeferEntry { uint8_t* level; uint64_t lastFrame; uint32_t count; };
+static DeferEntry s_defer[256];
+static DeferEntry& DeferSlot(uint8_t* level) {
+    uint32_t h = (uint32_t)(((uintptr_t)level >> 4) * 2654435761u) & 255;
+    for (int i = 0; i < 256; ++i) {
+        DeferEntry& e = s_defer[(h + i) & 255];
+        if (e.level == level || !e.level) { e.level = level; return e; }
+    }
+    return s_defer[h];
+}
+
+static uint64_t s_deferred = 0, s_forced = 0;   // per-frame counters (sampler reads/resets)
+void StreamCountersTake(uint64_t& deferred, uint64_t& forced) {
+    deferred = s_deferred; forced = s_forced; s_deferred = s_forced = 0;
+}
+
+void InstallStreamTableHooks() {
+    if (s_installed || !BuildMatches()) return;
+    s_installed = true;
+    s_secPerCycle = (double*)(g_exeBase + 0x68AC420);
+    s_startTime = (double*)(g_exeBase + 0x68DDC90);
+    s_bias = *(double*)(g_exeBase + 0x4D2B248);
+    auto* dos = (IMAGE_DOS_HEADER*)g_exeBase;
+    auto* nt = (IMAGE_NT_HEADERS64*)(g_exeBase + dos->e_lfanew);
+    uintptr_t textLo = g_exeBase + 0x1000, textHi = g_exeBase + 0x1000 + 0x4C77000;
+    (void)nt;
+    int id = kFirstId, n = 0;
+    for (const TableSpec& t : kTables) {
+        for (int i = 0; i < t.count && id < kMaxWrappers; ++i) {
+            void** slot = (void**)(g_exeBase + t.rva + 8 * i);
+            uintptr_t fn = (uintptr_t)*slot;
+            if (!fn) continue;
+            if (fn < textLo || fn >= textHi) { Logf("stream: %s[%d] = %p not in .text, left alone\n", t.prefix, i, (void*)fn); continue; }
+            jsfix_trampolines[id] = (void*)fn;
+            s_hooks[id] = {(int8_t)t.kind, (int8_t)i};
+            snprintf(s_names[id], sizeof s_names[id], "%s%d", t.prefix, i);
+            *slot = jsfix_wrappers[id];          // .data is writable; game thread is the only user
+            ++id; ++n;
+        }
+    }
+    Logf("stream: %d state handlers wrapped (enforce_deadline=%d max_defer_frames=%u max_component_batch=%u state_min_us=%u)\n",
+         n, g_cfg.enforceDeadline, g_cfg.maxDeferFrames, g_cfg.maxComponentBatch, g_cfg.stateMinUs);
+}
+
+bool IsStreamHook(uint32_t id) { return id < (uint32_t)kMaxWrappers && s_hooks[id].kind >= 0; }
+const char* StreamHookName(uint32_t id) { return IsStreamHook(id) ? s_names[id] : nullptr; }
+
+// Called from jsfix_on_enter (game thread). scratch: 10 u64 that come back in StreamExit.
+// Returns true to skip (defer) the original step.
+bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
+    const StreamHook& h = s_hooks[id];
+    scratch[0] = 0; scratch[1] = 0; scratch[2] = 0;
+    if (h.kind == 0) return false;
+    double deadline;
+    memcpy(&deadline, r->xmm[1], sizeof deadline);
+    uint8_t* level = LevelOf(r);
+    scratch[2] = (uint64_t)level;
+    if (h.kind == 1 && g_cfg.enforceDeadline && h.index != 9 && h.index != 10 && deadline > 0 && level) {
+        uint8_t* mgr = ManagerOf(level);
+        bool paused = mgr && mgr[0x202];
+        bool blocking = level[0x28B] != 0;
+        if (!paused && !blocking && GameSeconds() >= deadline) {
+            DeferEntry& e = DeferSlot(level);
+            uint64_t frame = CurrentFrame();
+            if (e.lastFrame + 1 != frame && e.lastFrame != frame) e.count = 0;   // not consecutive
+            if (e.lastFrame != frame) { e.lastFrame = frame; ++e.count; }
+            if (e.count <= g_cfg.maxDeferFrames) { ++s_deferred; return true; }
+            e.count = 0;                       // starvation guard: let it run this frame
+            ++s_forced;
+        }
+    }
+    if (h.kind == 2 && h.index == 4 && g_cfg.maxComponentBatch && level) {
+        // clamp manager->ComponentBatchSize for the duration of this sub-step
+        if (uint8_t* mgr = ManagerOf(level)) {
+            int32_t* batch = (int32_t*)(mgr + 0x1E8);
+            static bool logged = false;
+            if (!logged) { logged = true; Logf("stream: stock component batch size = %d\n", *batch); }
+            if (*batch > (int32_t)g_cfg.maxComponentBatch) {
+                scratch[0] = (uint64_t)batch;
+                scratch[1] = (uint32_t)*batch;
+                *batch = (int32_t)g_cfg.maxComponentBatch;
+            }
+        }
+    }
+    return false;
+}
+
+void StreamExit(uint32_t id, HookRegs*, uint64_t* scratch, uint64_t start, uint64_t end) {
+    if (scratch[0]) *(int32_t*)scratch[0] = (int32_t)scratch[1];   // restore clamped batch size
+    if ((end - start) * g_qpcToUs < g_cfg.stateMinUs) return;
+    const StreamHook& h = s_hooks[id];
+    EventData d;
+    d.type = EV_STREAM;
+    d.id = (uint16_t)id;
+    d.start = start;
+    d.end = end;
+    d.a[0] = (uint64_t)h.kind;
+    d.a[1] = (uint64_t)h.index;
+    d.a[2] = scratch[2];                                    // level
+    d.a[3] = scratch[2] ? ((uint8_t*)scratch[2])[0x28B] : 0; // blocking
+    d.captureStack = false;
+    EmitEvent(d);
+}
+
+#ifdef JSFIX_TEST
+void StreamTestInit(double* spc, double* start, double bias, uint32_t id, int kind, int index) {
+    s_secPerCycle = spc; s_startTime = start; s_bias = bias;
+    s_hooks[id] = {(int8_t)kind, (int8_t)index};
+    snprintf(s_names[id], sizeof s_names[id], "T%d", index);
+}
+#endif
+
+}  // namespace jsfix

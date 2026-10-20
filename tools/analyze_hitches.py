@@ -40,6 +40,8 @@ tsamples = {"S": samples, "SR": collections.defaultdict(list), "SH": collections
 instr = {"D": [], "P": [], "N": []}           # D3D12 resource / PSO events, Niagara reallocations
 kcounts = collections.defaultdict(list)       # api -> [(frame, count, ms)]
 tagstats = {}                                 # frame -> (calls, sumDst, sumSrc, maxDst, ms)
+stream = []                                   # Q records: (frame, thr, start, dur, name, kind, index, level, blocking)
+defers = {}                                   # frame -> (deferred, forced)
 for line in open(a.log, encoding="utf-8", errors="replace"):
     p = line.split()
     if not p:
@@ -72,6 +74,10 @@ for line in open(a.log, encoding="utf-8", errors="replace"):
         instr[k].append(rec)
     elif k == "K":
         kcounts[p[2]].append((int(p[1]), int(p[3]), float(p[4])))
+    elif k == "Q":
+        stream.append((int(p[1]), p[2], float(p[3]), float(p[4]), p[5], int(p[6]), int(p[7]), p[8], int(p[9])))
+    elif k == "Z":
+        defers[int(p[1])] = (int(p[2]), int(p[3]))
     elif k == "A":
         tagstats[int(p[1])] = tuple(int(x) for x in p[2:6]) + (float(p[6]),)
 
@@ -217,7 +223,35 @@ def report_instrumentation():
             print(f"  frame {f}{' (hitch)' if f in hitch else ''}: {calls} calls, avg dst {sd / max(calls, 1):.0f}, max dst {mx}, {ms:.1f} ms")
 
 
+def report_streaming():
+    if not stream and not defers:
+        return
+    hitch = set(hitches)
+    mins = sum(frames.values()) / 60000 or 1
+    KIND = {0: "manager state", 1: "level step", 2: "activation sub-state"}
+    print(f"\nStreaming states >= StateMinUs: {len(stream)} calls, {sum(r[3] for r in stream):.1f} ms total")
+    agg = collections.defaultdict(lambda: [0, 0.0, 0.0, 0, 0.0])
+    for fr, thr, st, dur, name, kind, idx, lvl, blk in stream:
+        b = agg[(kind, idx, name)]; b[0] += 1; b[1] += dur; b[2] = max(b[2], dur)
+        if fr in hitch: b[3] += 1; b[4] += dur
+    for (kind, idx, name), (n, ms, mx, nh, msh) in sorted(agg.items(), key=lambda kv: -kv[1][1]):
+        print(f"  {name:7s} {KIND[kind]:21s} n={n:6d} total {ms:8.1f} ms  max {mx:7.2f} ms | in hitch frames n={nh:5d} {msh:8.1f} ms")
+    print("  slowest:")
+    for r in sorted(stream, key=lambda r: -r[3])[:10]:
+        print(f"    {r[3]:7.2f} ms frame {r[0]}{' (hitch)' if r[0] in hitch else ''} {r[4]} level {r[7]}{' BLOCKING' if r[8] else ''}")
+    per_frame = collections.defaultdict(float)
+    for r in stream:
+        if r[5] != 0: per_frame[r[0]] += r[3]
+    big = sorted(per_frame.items(), key=lambda kv: -kv[1])[:5]
+    print("  most level/activation time in one frame: " + ", ".join(f"frame {f}: {ms:.1f} ms" for f, ms in big))
+    if defers:
+        d = sum(v[0] for v in defers.values()); fo = sum(v[1] for v in defers.values())
+        print(f"  deadline enforcement: {d} level steps deferred ({d / mins:.0f}/min), {fo} forced by starvation guard; "
+              f"max deferred in one frame {max(v[0] for v in defers.values())}")
+
+
 report_instrumentation()
+report_streaming()
 
 THREADS = (("S", "game thread"), ("SR", "render thread"), ("SH", "RHI thread"))
 for kind, tname in THREADS:

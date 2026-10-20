@@ -99,7 +99,7 @@ static void NiagaraSnapshot(const HookRegs* r, uint64_t* s) {
 
 using namespace jsfix;
 
-extern "C" void jsfix_on_enter(uint32_t id, HookRegs* regs) {
+extern "C" int jsfix_on_enter(uint32_t id, HookRegs* regs) {
     DWORD tid = GetCurrentThreadId();
     uint64_t now = Qpc();
     if ((int)id == s_idTick) {
@@ -109,29 +109,34 @@ extern "C" void jsfix_on_enter(uint32_t id, HookRegs* regs) {
             uint64_t f = s_frame.load(std::memory_order_relaxed) + 1;
             s_frameStart[f % kFrameRing] = now;
             s_frame.store(f, std::memory_order_release);
+            // the streaming tables are filled by static initialisers and only used by the game thread
+            if (f == 1 && g_cfg.streamHooks) InstallStreamTableHooks();
         }
     }
     bool anyThread = (int)id == s_idNiagara;
-    if (!anyThread && tid != s_gameTid.load(std::memory_order_relaxed)) return;
-    if (s_tls == TLS_OUT_OF_INDEXES) return;
+    if (!anyThread && tid != s_gameTid.load(std::memory_order_relaxed)) return 0;
+    if (s_tls == TLS_OUT_OF_INDEXES) return 0;
     ThreadState* ts = GetTS();
-    if (!ts) return;
+    if (!ts) return 0;
     if (ts->depth < 64) {
-        ts->enter[ts->depth] = now;
         if ((int)id == s_idNiagara) NiagaraSnapshot(regs, ts->scratch[ts->depth]);
+        if (IsStreamHook(id) && StreamEnter(id, regs, ts->scratch[ts->depth])) return 1;   // deferred: no on_exit
+        ts->enter[ts->depth] = Qpc();
     }
     ++ts->depth;
+    return 0;
 }
 
-extern "C" void jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t) {
+extern "C" uint64_t jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t ret) {
     bool anyThread = (int)id == s_idNiagara;
-    if (!anyThread && GetCurrentThreadId() != s_gameTid.load(std::memory_order_relaxed)) return;
-    if (s_tls == TLS_OUT_OF_INDEXES) return;
+    if (!anyThread && GetCurrentThreadId() != s_gameTid.load(std::memory_order_relaxed)) return ret;
+    if (s_tls == TLS_OUT_OF_INDEXES) return ret;
     ThreadState* ts = (ThreadState*)TlsGetValue(s_tls);
-    if (!ts || ts->depth == 0) return;
+    if (!ts || ts->depth == 0) return ret;
     uint32_t depth = --ts->depth;
-    if (depth >= 64) return;
+    if (depth >= 64) return ret;
     uint64_t start = ts->enter[depth], end = Qpc();
+    if (IsStreamHook(id)) { StreamExit(id, regs, ts->scratch[depth], start, end); return ret; }
     EventData d;
     d.id = (uint16_t)id;
     d.depth = depth;
@@ -144,7 +149,7 @@ extern "C" void jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t) {
         uint32_t changed = 0;
         for (int k = 0; k < 4; ++k)
             if (before[k] != after[k] || before[4 + k] != after[4 + k]) changed |= 1u << k;
-        if (!changed) return;
+        if (!changed) return ret;
         d.type = EV_NIAGARA;
         d.a[0] = regs->rcx;             // FNiagaraDataBuffer*
         d.a[1] = (uint32_t)regs->r8;    // requested instances
@@ -152,11 +157,12 @@ extern "C" void jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t) {
         d.hr = (int32_t)changed;
         d.captureStack = true;
         EmitEvent(d);
-        return;
+        return ret;
     }
-    if ((end - start) * g_qpcToUs < g_cfg.eventMinUs) return;
+    if ((end - start) * g_qpcToUs < g_cfg.eventMinUs) return ret;
     d.type = EV_HOOK;
     EmitEvent(d);
+    return ret;
 }
 
 namespace jsfix {
@@ -358,6 +364,11 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
     case EV_D3D_PSO:
         Logf("P %llu %s %.3f %.3f %s %x%s\n", (unsigned long long)e.frame, thr, st, dur, D3DApiName(d.id), (unsigned)d.hr, stack);
         break;
+    case EV_STREAM:
+        // a: kind (0 manager / 1 level step / 2 activation sub-state), index, level, blocking
+        Logf("Q %llu %s %.3f %.3f %s %llu %llu %llx %llu\n", (unsigned long long)e.frame, thr, st, dur, HookName(d.id),
+             d.a[0], d.a[1], d.a[2], d.a[3]);
+        break;
     case EV_NIAGARA:
         Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,
              d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.a[6], d.a[7], d.a[8], d.a[9], (unsigned)d.hr, stack);
@@ -397,6 +408,10 @@ static void ReportFrames() {
             uint64_t t = s_apiTicks[api].exchange(0, std::memory_order_relaxed);
             if (n) Logf("K %llu %s %llu %.3f\n", (unsigned long long)f, D3DApiName(api), (unsigned long long)n, t * g_qpcToUs / 1000.0);
         }
+        uint64_t deferred, forced;
+        StreamCountersTake(deferred, forced);
+        if (deferred || forced)
+            Logf("Z %llu %llu %llu\n", (unsigned long long)f, (unsigned long long)deferred, (unsigned long long)forced);
         TagStats ts;
         TagStatsTake(ts);
         if (ts.calls)
