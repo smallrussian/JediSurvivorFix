@@ -19,6 +19,8 @@ def _exports(path):
         out.append((struct.unpack_from("<I", d, off(af) + 4 * ordi)[0], nm))
     out.sort(); return [a for a, _ in out], [n for _, n in out]
 def sym(mod, rva):
+    if mod.lower() == "version.dll":   # our proxy DLL, not the Windows one
+        return f"JSFix+{rva:x}"
     if mod not in _cache:
         p = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", mod)
         _cache[mod] = _exports(p) if os.path.exists(p) else ([], [])

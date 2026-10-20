@@ -28,3 +28,14 @@
 142f89910	FGameplayTagContainer::Reset	high	sets Num=0 and ResizeTo(slack) on both arrays
 140a6e290	TArray<8-byte>::AddUnique	high	linear find then Add; COMDAT-folded, ~many callers
 140aba260	TArray<8-byte>::ResizeTo	high	QuantizeSize + FMemory::Realloc(Data, NewMax*8)
+142746dd0	RenderViewFamily_RenderThread	medium	"PostRenderCleanUp", r.RHICmdAsyncRHIThreadDispatch; render-thread frame entry
+142317880	FDeferredShadingSceneRenderer::Render	medium	reads respawn.Raytracing.ReusableBindings/ReusableScene; called from 142746dd0
+14272c920	FSceneRenderer::InitViews	medium	0x1f7b bytes; r.DeferredDynamicMeshGather, r.UseParallelLightVisibilityUpdates, respawn.Raytracing.AsyncGather
+142253650	FD3D12Adapter::CreateCommittedResource	high	ID3D12Device vtbl+0xd8 (slot 27) with IID_ID3D12Resource; heap flags NOT_ZEROED if adapter+0xAD; E_OUTOFMEMORY -> free + retry
+1422532d0	FD3D12Adapter::CreateBuffer(committed)	medium	builds D3D12_HEAP_PROPERTIES (node masks 0x10001) then 142253650
+142203d90	FD3D12DefaultBufferAllocator::AllocDefaultResource	medium	finds pool matching heap type/flags/alignment, creates pool (142208010) if none, allocates (142203f00)
+142dfcf20	FD3D12DynamicRHI::CreateTexture(UnknownTexture)	low	default debug name "UnknownTexture"; leads to committed texture creation
+140e19cb0	FRWBuffer::Initialize (Niagara module)	low	called from Niagara GPU buffer code (140e47690 reads fx.NiagaraGPUDataBufferChunkSize) and scene renderer
+140e47690	FNiagaraDataBuffer::AllocateGPU	medium	reads fx.NiagaraGPUDataBufferChunkSize; creates GPU buffers on render thread
+143597f60	FGPUSkinCache::AllocateBuffers	medium	"SkinCacheVertices"/"SkinCacheTangents"/"SkinCacheIntermediateTangents"
+141c13bd0	FNamedTaskThread::ProcessTasksUntilQuit	low	render/RHI thread task loop; idle waits below it
