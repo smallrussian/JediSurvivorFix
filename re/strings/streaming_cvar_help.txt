@@ -1,0 +1,216 @@
+gc.UseDisregardForGCOnDedicatedServers  [144d27cb0]
+    If false, DisregardForGC will be disabled for dedicated servers.
+s.FlushStreamingOnExit  [144d2a870]
+    One or more modules failed PostEngineInit
+rs.AnimAttachOnGameThread  [144d38858]
+    If 1, The animation attachment will be conducted on the Main Thread
+rs.UpdateFoliageStateAsync  [144e9f1f8]
+    ?
+respawn.Streaming.StreamOutOnPauseMb  [144e9f3a0]
+    If nonzero, try to stream out texture memory upon pausing the game to reduce the impact of a known memory spike
+rs.SaveGameName  [144ea6ee8]
+    Override the save game name while saving.
+rs.SaveGameUseUniqueNames  [144ea6fd8]
+    When saving to disk, the save file will have a unique name, including the name of the save point.
+rs.SaveGame.AllowAsyncLevelSavesDuringStreaming  [144ea71a0]
+    0: save the data synchronously (performance cost, but replciates JFO1 behavior), 1: allow doing it off the main thread, should reduce streaming hitches
+rs.SaveGame.ImportPS4SaveData  [144ea7258]
+    Import PS4 save data file for UserIndex 0
+respawn.Streaming.StreamOutOnSettingsChangeMb  [145217690]
+    ?
+respawn.MinInitResourcesPerFrame  [145318d60]
+    The minimum number of 'idle' render resource creation tasks to process per frame to ensure we do not get stuck
+respawn.DisableIdleTasks  [145318e68]
+    If nonzero, skip processing idle tasks in background, only use GMinInitResourcesPerFrame
+s.locmeta  [14532bc6e]
+    ShouldUseLocalizedPropertyNames
+s.IoDispatcherBufferSizeKB  [14532de60]
+    IoDispatcher read buffer size (in kilobytes).
+s.IoDispatcherBufferAlignment  [14532dee8]
+    IoDispatcher read buffer alignment.
+s.IoDispatcherBufferMemoryMB  [14532df90]
+    IoDispatcher buffer memory size (in megabytes).
+s.IoDispatcherDecompressionWorkerCount  [14532e030]
+    IoDispatcher decompression worker count.
+s.IoDispatcherCacheSizeMB  [14532e0e0]
+    IoDispatcher cache memory size (in megabytes).
+s.RandomizeLoadOrder  [14534ad78]
+    If > 0, will randomize the load order of pending packages using this seed instead of using the most efficient order. This can be used to find bugs.
+s.AsyncLoadingThreadEnabled  [14534b050]
+    Placeholder console variable, currently not used in runtime.
+s.EventDrivenLoaderEnabled  [14534b088]
+    ?
+s.MaxReadyRequestsToStallMB  [14534b1d0]
+    Controls the maximum amount memory for unhandled IO requests before we stall the pak precacher to let the CPU catch up (in megabytes).
+s.MaxPrecacheRequestsInFlight  [14534b298]
+    Controls the maximum amount of precache requests to have in flight.
+s.MaxIncomingRequestsToStall  [14534b3c0]
+    Controls the maximum number of unhandled IO requests before we stall the pak precacher to let the CPU catch up.
+s.ProcessPrestreamingRequests  [14534b490]
+    If non-zero, then we process prestreaming requests in cooked builds.
+s.EditorLoadPrecacheSizeKB  [14534b550]
+    Size, in KB, to precache when loading packages in the editor.
+s.MaxInitResourcesPerFrame  [14534b658]
+    The number of InitResource calls to allow per frame from the async loading PostLoadObjects function
+s.AsyncLoadingPrecachePriority  [14534b6e8]
+    Priority of asyncloading precache requests
+s.MaxWaitingPackageCount  [14534b7a8]
+    Async Max Waiting Package Count.
+s.DisableEDLDeprecationWarnings  [14534e280]
+    Event driven async loader is NOT being used but it seems to be enabled in project settings.
+respawn.AllowThrottleRenderResources  [14534ecf0]
+    If 1, allow throttling creation of render resources during async loading
+s.WarnIfTimeLimitExceeded  [14534ee60]
+    Enables log warning if time limit for time-sliced package streaming has been exceeded.
+s.TimeLimitExceededMultiplier  [14534ef18]
+    Multiplier for time limit exceeded warning time threshold.
+s.TimeLimitExceededMinTime  [14534efe8]
+    Minimum time the time limit exceeded warning will be triggered by.
+s.MinBulkDataSizeForAsyncLoading  [14534f040]
+    ?
+s.AsyncPostLoadEnabled  [14534fd38]
+    AsyncLoadingThread
+gc.MinDesiredObjectsPerSubTask  [145368650]
+    Minimum number of objects to spawn a GC sub-task for.
+gc.IncrementalBeginDestroyEnabled  [145368740]
+    If true, the engine will destroy objects incrementally using time limit each frame
+gc.MultithreadedDestructionEnabled  [145368820]
+    If true, the engine will free objects' memory from a worker thread
+respawn.AdjustDeltaTimeAfterGC  [145368950]
+    If true, delta time for the frames following garbage collection will be adjusted to avoid a perceptible hitch
+gc.AllowParallelGC  [1453689d0]
+    Used to control parallel GC.
+gc.NumRetriesBeforeForcingGC  [145368ac8]
+    Maximum number of times GC can be skipped if worker threads are currently modifying UObject state.
+gc.FlushStreamingOnGC  [145368bb8]
+    If enabled, streaming will be flushed each time garbage collection is triggered.
+gc.DumpPoolStats  [145369ce8]
+    Dumps count and size of GC Pools
+gc.MaxObjectsNotConsideredByGC  [145376880]
+    ?
+gc.SizeOfPermanentObjectPool  [1453768c0]
+    ?
+gc.MaxObjectsInEditor  [145376900]
+    ?
+gc.MaxObjectsInGame  [145376930]
+    ?
+gc.PreAllocateUObjectArray  [145378f18]
+    t-filehostip=
+s.AllowUnversionedContentInEditor  [145378fd0]
+    If true, allows unversioned content to be loaded by the editor.
+gc.CreateGCClusters  [145379108]
+    If true, the engine will attempt to create clusters of objects for better garbage collection performance.
+gc.AssetClustreringEnabled  [1453791c0]
+    If true, the engine will attempt to create clusters from asset files.
+gc.MinGCClusterSize  [145379228]
+    Minimum GC cluster size
+respawn.D3D12.ReuseRTSceneBuffers  [1453c8f20]
+    If 1, attempt to reuse raytracing scene buffers as much as possible
+respawn.D3D12.EvictLowLevelPSOs  [1453c9050]
+    If 1, only keep cached PSOs around when they are part of the high level PipelineStateCache
+respawn.D3D12.DynamicTexturePoolNewMethod  [1453cb590]
+    D3D12.AdjustTexturePoolSizeBasedOnBudget
+respawn.ThrottleDecalAddRemove  [14544eba0]
+    If 1, throttle adding and removing decals, when they are brought in by level streaming.
+respawn.ThrottleLightAddRemove  [14544ec90]
+    If 1, throttle adding and removing lights, when they are brought in by level streaming.
+respawn.ThrottlePrimitiveAddRemove  [14544ed90]
+    If 1, throttle adding and removing primitives, when they are brought in by level streaming.
+respawn.RHI.AsyncDelete  [1455110a0]
+    Perform deletion of RHI objects in an async task. Destructors need to be thread-safe
+respawn.AsyncCompute.CrossPipelineComputeSRVs  [14551b8c0]
+    If 1, allow Compute SRVs to execute across pipelines
+respawn.ThrottleBuildRayTracingGeometry  [14551d9d0]
+    ?
+gc.BlueprintClusteringEnabled  [1457be2f8]
+    Whether to allow Blueprint classes to create GC clusters.
+s.UseBackgroundLevelStreaming  [1457f7fc0]
+    Whether to allow background level streaming.
+s.AsyncLoadingTimeLimit  [1457f8098]
+    Maximum amount of time to spend doing asynchronous loading (ms per frame).
+s.AsyncLoadingUseFullTimeLimit  [1457f8150]
+    Whether to use the entire time limit even if blocked on I/O.
+s.PriorityAsyncLoadingExtraTime  [1457f8230]
+    Additional time to spend asynchronous loading during a high priority load.
+s.LevelStreamingActorsUpdateTimeLimit  [1457f8340]
+    Maximum allowed time to spend for actor registration steps during level streaming (ms per frame).
+s.PriorityLevelStreamingActorsUpdateExtraTime  [1457f8440]
+    Additional time to spend on actor registration steps during a high priority load.
+s.UnregisterComponentsTimeLimit  [1457f85c0]
+    Maximum allowed time to spend for actor unregistration steps during level streaming (ms per frame). If this is zero then we don't timeslice
+s.LevelStreamingComponentsRegistrationGranularity  [1457f86a0]
+    Batching granularity used to register actor components during level streaming.
+s.LevelStreamingComponentsUnregistrationGranularity  [1457f87c0]
+    Batching granularity used to unregister actor components during level unstreaming.
+s.ForceGCAfterLevelStreamedOut  [1457f8918]
+    Whether to force a GC after levels are streamed out to instantly reclaim the memory at the expensive of a hitch.
+s.ContinuouslyIncrementalGCWhileLevelsPendingPurge  [1457f8a20]
+    Whether to repeatedly kick off incremental GC when there are levels still waiting to be purged.
+s.AllowLevelRequestsWhileAsyncLoadingInMatch  [1457f8ba0]
+    Enables level streaming requests while async loading (of anything) while the match is already in progress and no loading screen is up.
+s.MaxLevelRequestsAtOnceWhileInMatch  [1457f8d30]
+    When we're already loading this many levels and actively in match, don't allow any more requests until one of those completes.  Set to zero to disable.
+respawn.StreamingManagerTickLocation  [1458085e0]
+    1 = Tick RsStreamingManager after RedrawViewports, allowing for better render-thread throughput
+respawn.Streaming.MaxScreenSize  [14580e630]
+    at high resolutions it can get very greedy
+gc.ActorClusteringEnabled  [1458335c8]
+    Whether to allow levels to create actor clusters for GC.
+rs.DisableSignificanceMultithreading  [14589ce90]
+    Disable multithreading when updating significance or not
+rs.streaming.waitmethod  [14589cee0]
+    ?
+rs.streaming.OnlyUpdateBlockingLevels  [14589cfa0]
+    If enabled, only update blocking levels during a streaming pause.
+rs.streaming.AlwaysUnloadBeforeLoading  [14589d070]
+    If enabled, always unload + GC before loading new levels.
+rs.Streaming.MinGarbageCollectPeriod  [14589d1d0]
+    ?
+respawn.Streaming.LoadScreenStreamOutMb  [14589d390]
+    If nonzero, try to stream out texture memory upon a blocking load to reduce the risk of crashing
+rs.streaming.gcmode  [14589d658]
+      2 = GC processed over a single frame, at the end of a frame. Streaming is paused for 2 frames while doing so.
+rs.streaming.WorldStreamingBudgetInLevelLoad  [14589d770]
+    $InitialLoad
+rs.streaming.incrementalprocessing.pinnedwindowsize  [14589d8b0]
+    Number of streaming areas to process every frame guaranteed to be the closest streaming areas to the player!
+rs.streaming.incrementalprocessing.slidingwindowsize  [14589da40]
+    Number of streaming areas to process every frame in the sliding window, there are processed after the pinned section in a rolling update!
+rs.streaming.hyperspacegcframes  [14589dbe0]
+    Force GC while loading in hyperspace every given frames. Forced GC doesn't happen if the value is equal to or lower than 0!
+rs.streaming.maxactorregistrationsperframe  [14589dd60]
+    Number of actors to process for registration for each level during streaming update per frame. (<= 0 for unlimited)
+rs.streaming.maxactoractivationsperframe  [14589deb0]
+    Number of actors to process for activation for each level during streaming update per frame. (<= 0 for unlimited)
+rs.streaming.blocking.maxcurrentloads  [14589dfe0]
+    During a load screen, this is the maximum limit of concurrent async level loads. (<= 0 for unlimited)
+rs.streaming.ThrottleRenderCommands  [14589e0e0]
+    If enabled, use render thread idle tasks for primitive add/remove when streaming.
+respawn.CreateGlobalShadersOnLoad  [1458ac840]
+    Whether to create global shaders on load, which can reduce hitching, but use more memory.  Otherwise they will be created as needed.
+s.StreamableDelegateDelayFrames  [1458c2f60]
+    Number of frames to delay StreamableManager delegates 
+respawn.Streaming.TextureIdleTasks  [1458c3270]
+    If enabled, use
+respawn.Streaming.MipBiasOnlyTextures  [1458c4420]
+    When using r.Streaming.MipBias, only apply the bias to textures, not meshes
+rs.AllowPostLoadTextureReferenceEnqueue  [1458c55f0]
+    If 1, allows enqueue of texture reference init render command on post load. This should be on the game thread
+respawn.AsyncTextureResourceCreate  [1458c56c0]
+    If 1, prefer creating RHI textures on async loading thread
+rs.Streaming.BudgetPerSecondInMs  [1458cdf70]
+    was executed in a period of time, including work done during the frame end sync.
+gc.CollectGarbageEveryFrame  [1458cf3a0]
+    Used to debug garbage collection...Collects garbage every frame if the value is > 0.
+gc.TimeBetweenPurgingPendingKillObjects  [1458cf4c0]
+    Time in seconds (game time) we should wait between purging object references to objects that are pending kill.
+gc.TimeBetweenPurgingPendingKillObjectsOnIdleServerMultiplier  [1458cf5d0]
+    Multiplier to apply to time between purging pending kill objects when on an idle server.
+gc.LowMemory.TimeBetweenPurgingPendingKillObjects  [1458cf760]
+    Time in seconds (game time) we should wait between purging object references to objects that are pending kill when we're low on memory
+gc.LowMemory.TimeBetweenPurgingPendingLevels  [1458cf8c0]
+    Time in seconds (game time) we should wait between GC when we're low on memory and there are levels pending unload
+gc.LowMemory.MemoryThresholdMB  [1458cf980]
+    Memory threshold for low memory GC mode, in MB
+rs.AllowIncrementalLevelUnstream  [1458d8490]
+    If enabled, allows levels to incrementally unstream their actors.
