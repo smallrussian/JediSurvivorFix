@@ -79,6 +79,8 @@ static void LoadConfig() {
     g_cfg.enforceDeadline  = I(L"Streaming", L"EnforceDeadline", g_cfg.enforceDeadline) != 0;
     g_cfg.maxDeferFrames   = I(L"Streaming", L"MaxDeferFrames", g_cfg.maxDeferFrames);
     g_cfg.maxComponentBatch = I(L"Streaming", L"MaxComponentBatch", g_cfg.maxComponentBatch);
+    g_cfg.abTest           = I(L"Streaming", L"ABTest", g_cfg.abTest) != 0;
+    g_cfg.abBlockSeconds   = I(L"Streaming", L"ABBlockSeconds", g_cfg.abBlockSeconds);
 }
 
 static bool CheckGameExe() {

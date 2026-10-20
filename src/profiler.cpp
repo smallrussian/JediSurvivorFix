@@ -441,6 +441,31 @@ static void ReportFrames() {
 static std::atomic<bool> s_run{false};
 static HANDLE s_thread = nullptr;
 
+// In-session A/B test of the streaming changes: every AbBlockSeconds pick "on"
+// (the ini values) or "off" (stock behaviour) at random and log "B <frame> <0|1>".
+// Both settings are read live by stream.cpp, so the switch takes effect at once;
+// plain stores are fine (the game thread only reads them).
+static void ABTestTick(uint64_t second) {
+    static bool init = false;
+    static bool onEnforce;
+    static uint32_t onBatch;
+    static uint64_t nextSwitch = 0, rng = 0;
+    uint64_t now = Qpc();
+    if (!init) {
+        init = true;
+        onEnforce = g_cfg.enforceDeadline;
+        onBatch = g_cfg.maxComponentBatch;
+        rng = now | 1;
+    }
+    if (now < nextSwitch) return;
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;           // xorshift64
+    bool on = (rng >> 32) & 1;
+    g_cfg.enforceDeadline = on && onEnforce;
+    g_cfg.maxComponentBatch = on ? onBatch : 0;
+    nextSwitch = now + second * (g_cfg.abBlockSeconds ? g_cfg.abBlockSeconds : 20);
+    Logf("B %llu %d\n", (unsigned long long)s_frame.load(std::memory_order_relaxed), on ? 1 : 0);
+}
+
 static void SampleOne(int i) {
     Target& tg = s_targets[i];
     if (!tg.h) return;
@@ -485,6 +510,7 @@ static DWORD WINAPI SamplerMain(void*) {
         if (g_cfg.sampleIntervalUs)
             for (int i = 0; i < 3; ++i) SampleOne(i);
         ReportFrames();
+        if (g_cfg.abTest) ABTestTick(second);
         if (Qpc() - lastFlush > second) {
             uint64_t dropped = s_evDropped.exchange(0);
             if (dropped) Logf("X dropped_events %llu\n", (unsigned long long)dropped);
