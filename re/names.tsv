@@ -19,7 +19,7 @@
 142dda300	StartRenderingThread	high	creates "RHIThread" (GRHIThread @1468af7e8, GRHIThreadId @1468af7f0), render thread (GRenderingThread @1468af7d8), "RTHeartBeat %d" (@146a18b98)
 141c4e6a0	FRunnableThread::Create	high	called with thread names/stack sizes in StartRenderingThread; ThreadID at +0x44 of result
 14389c060	URsStreamingManager::Tick	medium	vtable-called from UGameEngine::Tick; reads rs.streaming.WorldStreamingBudgetInLevelLoad
-14389f790	URsStreamingManager::TickHyperspaceLoad	low	reads rs.streaming.hyperspacegcframes; on path of 1.6 s level-load hitch
+14389f790	URsStreamingManager::UpdateStreaming	high	vtable[82]; hyperspace GC counter (HYP_WORLD), then UpdateStreamingInternal + TryEndStreamingPause
 1411e8350	URsSaveGameManager::RegisterLevelActors	low	binds &URsSaveGameManager::OnRegisteredActorEndPlay; restores world state for streamed-in actors
 14138d290	RsWorldState::RestoreDefinitionTree	low	recursive (14138be60) walk over world-state definitions; neighbours reference "OnDefinitionCompletionChanged"
 1411ac000	(LevelTags owner)::GetCombinedTags	medium	virtual (vtbl 0x144e9f8f0 slot 740); rebuilds union of tag containers +0x420/+0x450 minus +0x470 when dirty (+0x500)
@@ -48,5 +48,23 @@
 1427d3120	FSceneRenderer::InitDynamicShadows	medium	"InitViews_Shadows"; shadow depth targets created via render target pool
 141dc4040	ProcessLoadedPackagesFromGameThread	high	string "ProcessLoadedPackagesFromGameThread" (UE 4.26 AsyncLoading2 game-thread package finalisation)
 141db7dc0	(AsyncLoading2) game-thread package processing step	low	recursive; called from ProcessLoadedPackagesFromGameThread
-14389d220	URsStreamingManager::UpdateWhileWaitingForVSync	medium	called from FFrameEndSync::Sync (vtbl+0x288) when Engine.RsStreamingManagerUpdateWhileWaitingForVSync=1
+14389d220	URsStreamingManager::TryEndStreamingPause	high	logs "STREAMING PAUSE END"; reads rs.streaming.OnlyUpdateBlockingLevels
 1427c2a40	shadow depth target allocation (render target pool)	medium	R16_TYPELESS depth-stencil 32..2048^2, from InitDynamicShadows
+145a76db0	vtable:URsStreamingManager	high	212 slots; [80]=Tick 14389c060, [81]=143895710 (FFrameEndSync vtbl+0x288 update-while-waiting), [82]=TickHyperspaceLoad 14389f790
+1438b3450	FRsGameThreadTimeslicing::LoadProfile	medium	reads Budget.%s, EnableDynamicBudgeting, BaseFramerate, MaximumFrameBudget, *DynamicBudgetScalingFactor
+1438ba330	FRsGameThreadTimeslicing::WorldStreaming budget user	low	references L"WorldStreaming"
+14389f0d0	URsStreamingManager::UpdateStreamingInternal	high	"StreamingManager.UpdateStreaming"; computes deadline from timeslice budget; GC scheduling; per-level Advance; manager state machine (table 146a631a0)
+143895710	URsStreamingManager::UpdateWhileWaitingForVSync	high	vtable[81]; called from FFrameEndSync::Sync; advances GC state machine, finishes GC (141edfc70) or runs full GC (mode 2) inside the wait
+141edfc70	FinishGarbageCollection	medium	takes GC lock (146913600), flips GC state flags, optional incremental purge, releases
+143886b90	FRsStreamingLevel::UpdateIncremental	medium	per-level update called from UpdateStreamingInternal; calls Advance (14389cef0)
+14389cef0	FRsStreamingLevel::Advance	high	level state machine (table 146a62f10); only states 9/10 check deadline before first step
+14389e6f0	FRsLevelActivation::Step	high	level state 9: activation sub-state machine (tables 146a63020 / enter 146a62e30 / exit 146a62ea0)
+14389d990	FRsLevelActivation::RegisterComponents	high	sub-state 4; loops ULevel::IncrementalUpdateComponents (1436494c0) until deadline / cap
+14389d750	FRsLevelActivation::RegisterActors	high	sub-state 6; one actor per iteration (14364e3f0) until deadline / rs.streaming.maxactorregistrationsperframe
+14389d5e0	FRsLevelActivation::ActivateActors	high	sub-state 7; one actor per iteration (14364e640) until deadline / rs.streaming.maxactoractivationsperframe
+1436494c0	ULevel::IncrementalUpdateComponents	medium	called with batch size from 14387aa50; registers components (physics/render state) for a streamed level
+14389a650	URsStreamingManager::ProcessLevelRequests	low	called when the level list changed (+0x203)
+1438bf9d0	FRsGameThreadTimeslicing::BeginCategory	medium	returns category budget in ms; pushes category on a timing stack
+1438adf20	FRsGameThreadTimeslicing::EndCategory	medium	accumulates elapsed time; fires over-budget event at 1.5x
+1438b8e90	FRsGameThreadTimeslicing::SetBudget	low	(timeslicer, category, ms) e.g. 6.0 ms for end-of-frame GC, WorldStreamingBudgetInLevelLoad while paused
+146a63420	GRsGameThreadTimeslicing	high	global timeslicer object (data)
