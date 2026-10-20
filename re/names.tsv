@@ -35,7 +35,14 @@
 1422532d0	FD3D12Adapter::CreateBuffer(committed)	medium	builds D3D12_HEAP_PROPERTIES (node masks 0x10001) then 142253650
 142203d90	FD3D12DefaultBufferAllocator::AllocDefaultResource	medium	finds pool matching heap type/flags/alignment, creates pool (142208010) if none, allocates (142203f00)
 142dfcf20	FD3D12DynamicRHI::CreateTexture(UnknownTexture)	low	default debug name "UnknownTexture"; leads to committed texture creation
-140e19cb0	FRWBuffer::Initialize (Niagara module)	low	called from Niagara GPU buffer code (140e47690 reads fx.NiagaraGPUDataBufferChunkSize) and scene renderer
+140e19cb0	RHICreateBuffer/FRWBuffer::Initialize	low	generic buffer init; called from Niagara AllocateGPU and from renderer code (142633fb0); earlier "Niagara module" guess was wrong
 140e47690	FNiagaraDataBuffer::AllocateGPU	medium	reads fx.NiagaraGPUDataBufferChunkSize; creates GPU buffers on render thread
 143597f60	FGPUSkinCache::AllocateBuffers	medium	"SkinCacheVertices"/"SkinCacheTangents"/"SkinCacheIntermediateTangents"
 141c13bd0	FNamedTaskThread::ProcessTasksUntilQuit	low	render/RHI thread task loop; idle waits below it
+142633fb0	(renderer) UploadStructuredArray16	medium	copies TArray of 16-byte elements + zero terminator into a new structured buffer (stride 16, initial data) every frame; 544-760 KB
+1426c4470	(InitViews) per-frame upload buffer	medium	4.5-4.9 MB UPLOAD-heap buffer nearly every frame via FD3D12FastAllocator large-allocation path
+142208010	FD3D12MultiBuddyAllocator create ("Default Buffer Multi Buddy Allocator")	high	MaxAllocationSize +0x34 = 512KB (64KB readback), DefaultPoolSize +0x68 = 8MB (4MB readback)
+142203f00	FD3D12BuddyAllocator pool AllocDefaultResource	high	size > pool->MaxAllocationSize(+0x34) or flag 146926138 -> committed resource
+142204260	FD3D12FastAllocator::Allocate	high	size > PagePool->PageSize(+0x20) -> one-off committed buffer ("Adapter->CreateBuffer(PagePool.GetHeapType(), ...")
+1421ffd20	FD3D12Device::FD3D12Device	high	upload FastAllocatorPagePool at +0x788, PageSize +0x7A8 = 4MB, HeapType UPLOAD
+1427d3120	FSceneRenderer::InitDynamicShadows	medium	"InitViews_Shadows"; shadow depth targets created via render target pool

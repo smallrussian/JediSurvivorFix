@@ -15,6 +15,7 @@
 // TArray<FGameplayTag>::AddUnique on an 8-byte FName) in O(N+M) using a
 // temporary open-addressing hash set. Small merges keep the linear path.
 #include "jsfix.h"
+#include <cstring>
 
 namespace jsfix {
 
@@ -121,6 +122,65 @@ static void AppendTagsImpl(TagContainer* self, const TagContainer* other) {
     // Read other's pointers after Reserve: if self == other, Reserve may have moved the data.
     AppendUnique(&self->tags, other->tags.data, other->tags.num);
     AppendUnique(&self->parents, other->parents.data, other->parents.num);
+}
+
+// FIX 2 + 3: D3D12 allocator size limits (re/notes/07)
+// ------------------------------------------------------------
+// UE 4.26's D3D12 RHI sub-allocates buffers from pooled heaps (CreatePlacedResource,
+// ~12 µs) unless they exceed a size limit, in which case each gets its own
+// committed resource (~3–5 ms in this game, blocking the render thread). Two
+// per-frame buffers sit just above the limits and pay that every frame:
+//   - 544–760 KB structured buffer  vs  default-buffer pool MaxAllocationSize 512 KB
+//   - 4.5–4.9 MB upload buffer        vs  upload fast-allocator page size 4 MB
+// The limits are immediates in the pool/device constructors; everything else reads
+// them from the pool/page-pool fields, so raising them is consistent.
+struct ImmPatch {
+    const char* name;
+    uint32_t insnRva;      // instruction start
+    uint8_t insnLen;
+    uint8_t immOff;        // offset of the imm32 inside the instruction
+    uint8_t bytes[11];     // expected original instruction bytes
+    uint32_t stock;        // original immediate
+};
+static const ImmPatch kBufferPoolMaxAlloc = {"BufferPoolMaxAlloc", 0x220817F, 5, 1, {0xB8, 0x00, 0x00, 0x08, 0x00}, 0x80000};
+static const ImmPatch kBufferPoolSize = {"BufferPoolSize", 0x22081C0, 5, 1, {0xB8, 0x00, 0x00, 0x80, 0x00}, 0x800000};
+static const ImmPatch kUploadPageSize = {"UploadPageSize", 0x22000D9, 11, 7,
+                                         {0x41, 0xC7, 0x86, 0xA8, 0x07, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00}, 0x400000};
+
+static bool ApplyImm(uintptr_t exeBase, const ImmPatch& p, uint32_t value) {
+    auto* at = (uint8_t*)(exeBase + p.insnRva);
+    if (memcmp(at, p.bytes, p.insnLen) != 0) { Logf("fix: %s SKIPPED (bytes differ)\n", p.name); return false; }
+    DWORD old;
+    if (!VirtualProtect(at, p.insnLen, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy(at + p.immOff, &value, 4);
+    VirtualProtect(at, p.insnLen, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, p.insnLen);
+    Logf("fix: %-20s 0x%x -> 0x%x (%u KB)\n", p.name, p.stock, value, value / 1024);
+    return true;
+}
+
+static bool IsPow2(uint32_t v) { return v && !(v & (v - 1)); }
+
+void ApplyAllocatorFixes(uintptr_t exeBase) {
+    uint32_t maxAlloc = g_cfg.bufferPoolMaxAllocKB * 1024u;
+    uint32_t poolSize = g_cfg.bufferPoolSizeMB * 1024u * 1024u;
+    uint32_t pageSize = g_cfg.uploadPageSizeMB * 1024u * 1024u;
+    if (!poolSize) poolSize = kBufferPoolSize.stock;
+    if (maxAlloc || g_cfg.bufferPoolSizeMB) {
+        if (!maxAlloc) maxAlloc = kBufferPoolMaxAlloc.stock;
+        // buddy allocator: both powers of two, an allocation must fit in a pool
+        if (!IsPow2(maxAlloc) || !IsPow2(poolSize) || maxAlloc > poolSize || poolSize > (256u << 20)) {
+            Logf("fix: buffer pool sizes rejected (max alloc %u KB, pool %u MB): need powers of two, max <= pool <= 256 MB\n",
+                 maxAlloc / 1024, poolSize >> 20);
+        } else {
+            if (maxAlloc != kBufferPoolMaxAlloc.stock) ApplyImm(exeBase, kBufferPoolMaxAlloc, maxAlloc);
+            if (poolSize != kBufferPoolSize.stock) ApplyImm(exeBase, kBufferPoolSize, poolSize);
+        }
+    }
+    if (pageSize && pageSize != kUploadPageSize.stock) {
+        if (!IsPow2(pageSize) || pageSize > (64u << 20)) Logf("fix: UploadPageSizeMB rejected (power of two, <= 64)\n");
+        else ApplyImm(exeBase, kUploadPageSize, pageSize);
+    }
 }
 
 void FixesInit(uintptr_t exeBase) {

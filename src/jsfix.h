@@ -19,6 +19,9 @@ struct Config {
     bool     niagaraHook       = true;    // log Niagara GPU buffer reallocations
     // fixes
     bool     fixAppendTags     = true;  // O(N+M) FGameplayTagContainer::AppendTags
+    uint32_t bufferPoolMaxAllocKB = 2048; // D3D12 default-buffer pool max sub-allocation (stock 512); 0 = stock
+    uint32_t bufferPoolSizeMB  = 16;      // D3D12 default-buffer pool size (stock 8); 0 = stock
+    uint32_t uploadPageSizeMB  = 16;      // D3D12 upload fast-allocator page size (stock 4); 0 = stock
 };
 
 extern Config g_cfg;
@@ -73,6 +76,7 @@ int HookId(const char* name);  // -1 if absent
 
 // fixes.cpp
 void FixesInit(uintptr_t exeBase);
+void ApplyAllocatorFixes(uintptr_t exeBase);   // DllMain, before the game creates its D3D12 device
 void* ReplacementFor(const char* hookName);  // nullptr = not replaced / disabled
 struct TagStats { uint64_t calls, sumDst, sumSrc, maxDst, qpc; };
 void TagStatsTake(TagStats& out);           // read and reset

@@ -71,6 +71,9 @@ static void LoadConfig() {
     g_cfg.d3dMinUs         = I(L"Profiler", L"D3D12MinUs", g_cfg.d3dMinUs);
     g_cfg.niagaraHook      = I(L"Profiler", L"NiagaraHook", g_cfg.niagaraHook) != 0;
     g_cfg.fixAppendTags    = I(L"Fixes", L"FastAppendTags", g_cfg.fixAppendTags) != 0;
+    g_cfg.bufferPoolMaxAllocKB = I(L"Fixes", L"BufferPoolMaxAllocKB", g_cfg.bufferPoolMaxAllocKB);
+    g_cfg.bufferPoolSizeMB = I(L"Fixes", L"BufferPoolSizeMB", g_cfg.bufferPoolSizeMB);
+    g_cfg.uploadPageSizeMB = I(L"Fixes", L"UploadPageSizeMB", g_cfg.uploadPageSizeMB);
 }
 
 static bool CheckGameExe() {
@@ -95,13 +98,14 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         LoadConfig();
         FixesInit(g_exeBase);
         LogOpen();
-        Logf("JSFix 0.3  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("JSFix 0.4  exe base %llx\n", (unsigned long long)g_exeBase);
         Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d d3d12=%d d3d_min_us=%u niagara=%d\n",
              g_cfg.hitchThresholdMs, g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs,
              g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags, g_cfg.d3d12Hooks, g_cfg.d3dMinUs, g_cfg.niagaraHook);
         // Patch now: we run during process start-up before any game code,
         // so no thread can be executing the bytes we overwrite.
         if (g_cfg.hooksEnabled) InstallHooks();
+        if (BuildMatches()) ApplyAllocatorFixes(g_exeBase);
         if (g_cfg.profilerEnabled) ProfilerStart();
         LogFlush();
     } else if (reason == DLL_PROCESS_DETACH) {
