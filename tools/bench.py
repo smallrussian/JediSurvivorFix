@@ -448,11 +448,16 @@ def install(game):
     for src in (dll, ROOT / "JSFix.ini"):
         dst = win64 / src.name
         if dst.exists() and dst.read_bytes() != src.read_bytes():
-            shutil.copy2(dst, win64 / (src.name + ".prev"))
-            print(f"Kept the old {src.name} as {src.name}.prev")
+            prev = win64 / (src.name + ".prev")
+            if not prev.exists():        # keep the oldest one, not the last install
+                shutil.copy2(dst, prev)
+                print(f"Kept the old {src.name} as {prev.name}")
         shutil.copy2(src, dst)
     print(f"JSFix installed to {win64}")
     sb.install(game)
+    ue4ss = win64 / "ue4ss" if (win64 / "ue4ss").is_dir() else win64
+    shutil.copytree(ROOT / "assets/UE4SS_Signatures", ue4ss / "UE4SS_Signatures", dirs_exist_ok=True)
+    print(f"Engine tick signature installed to {ue4ss / 'UE4SS_Signatures'}")
 
 
 def main():

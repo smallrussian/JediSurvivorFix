@@ -9,10 +9,15 @@ base = int(lines[0].split()[1], 16); fails = 0
 def absjmp(b):
     return struct.unpack_from("<Q", b, 6)[0] if b[:6] == bytes.fromhex("ff2500000000") else None
 for i in range(1, len(lines) - 1, 3):
-    _, name, tgt, tr, wr = lines[i].split(); tgt, tr, wr = int(tgt, 16), int(tr, 16), int(wr, 16)
+    _, name, *v = lines[i].split(); tgt, tr, wr, slot = (int(x, 16) for x in v)
     patch = bytes.fromhex(lines[i + 1].split()[1]); tramp = bytes.fromhex(lines[i + 2].split()[1])
     va = img.base + (tgt - base)
     orig = img.read(va, 48)
+    if slot:   # vtable hook: slot -> wrapper, wrapper -> original, code untouched
+        good = slot == wr and tr == tgt and patch == orig[:32]
+        fails += not good
+        print(f"{name:24s} slot->wrapper {slot == wr}  calls original {tr == tgt}  code untouched {patch == orig[:32]}  => {'OK' if good else 'FAIL'}")
+        continue
     ok = absjmp(patch) == wr
     # original instructions vs trampoline instructions, compared by meaning
     n = 0; insn_ok = True

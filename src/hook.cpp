@@ -5,6 +5,8 @@
 //   1. compare live bytes with the recorded ones (refuse on mismatch),
 //   2. build a trampoline = stolen bytes (+RIP-relative fixups) + jmp back,
 //   3. overwrite the prologue with `jmp [rip+0]; dq wrapper`.
+// Targets with a vtable slot are hooked by swapping that pointer; their code is left alone
+// (UGameEngine::Tick: UE4SS must be able to find and detour it too).
 // The trampoline is allocated within +-2GB of the exe so disp32 fixups fit.
 #include "jsfix.h"
 #include "hook_targets.gen.h"
@@ -89,6 +91,20 @@ bool InstallHooks() {
         }
         if (memcmp(target, t.bytes, t.steal) != 0) {
             Logf("hooks: %-24s SKIPPED (bytes differ: different game build?)\n", t.name);
+            continue;
+        }
+        if (t.slot) {
+            void** slot = (void**)(g_exeBase + t.slot);
+            DWORD old;
+            if (*slot != (void*)target || !VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) {
+                Logf("hooks: %-24s SKIPPED (vtable slot does not hold it)\n", t.name);
+                continue;
+            }
+            jsfix_trampolines[i] = target;
+            *slot = dest;
+            VirtualProtect(slot, sizeof *slot, old, &old);
+            ++installed;
+            Logf("hooks: %-24s ok  (exe+0x%x, vtable)\n", t.name, t.rva);
             continue;
         }
         // trampoline: stolen instructions, then jmp back to target+steal
