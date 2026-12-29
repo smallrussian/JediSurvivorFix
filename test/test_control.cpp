@@ -1,0 +1,86 @@
+// control.cpp: unit checks, plus "serve <dir>" which stands in for the game so
+// test/test_bench.py can exercise tools/bench.py against the real control code.
+#include "../src/jsfix.h"
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+namespace jsfix {
+Config g_cfg;
+double g_qpcToUs = 1.0;
+static uint64_t s_frame = 1;
+static FILE* s_out = nullptr;
+uint64_t CurrentFrame() { return s_frame; }
+void Logf(const char* fmt, ...) { if (!s_out) return; va_list ap; va_start(ap, fmt); vfprintf(s_out, fmt, ap); va_end(ap); }
+void LogFlush() { if (s_out) fflush(s_out); }
+}  // namespace jsfix
+using namespace jsfix;
+
+static std::wstring dir;
+static void Request(const char* text) {
+    FILE* f = _wfopen((dir + L"\\control.txt").c_str(), L"wb"); fputs(text, f); fclose(f);
+}
+static std::string Ack() {
+    char b[1024] = ""; FILE* f = _wfopen((dir + L"\\ack.txt").c_str(), L"rb"); if (!f) return "";
+    size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); return std::string(b, n);
+}
+
+// ~100 fps of frames; a 60 ms frame with a render-thread allocation every second.
+// EnforceDeadline=0 makes the ordinary frames slower, so the two modes differ.
+static int Serve() {
+    s_out = _wfopen((dir + L"\\hitches_test.log").c_str(), L"wb");
+    ControlInit(dir.c_str(), "hitches_test.log");
+    Logf("M-RESET\nM 0 JediSurvivor.exe 140000000 722b000\n");
+    ULONGLONG stop = GetTickCount64() + 60000;
+    uint64_t start = Qpc();
+    while (GetTickCount64() < stop && GetFileAttributesW((dir + L"\\stop").c_str()) == INVALID_FILE_ATTRIBUTES) {
+        bool hitch = s_frame % 60 == 0;
+        Sleep(hitch ? 60 : g_cfg.enforceDeadline ? 5 : 20);
+        uint64_t now = Qpc();
+        double ms = (now - start) * g_qpcToUs / 1000;
+        Logf("T %llu %.3f %llu\n", s_frame, ms, (unsigned long long)(start * g_qpcToUs));
+        if (hitch) {
+            Logf("D %llu R 5.000 41.000 CreateCommittedResource 1 3 2048 2048 1 1 53 2 0 0 | 0:27c2a40\n", s_frame);
+            if (g_cfg.sampleIntervalUs) Logf("H %llu %.3f 0\nSR %llu 6.000 0:27c2a40\n", s_frame, ms, s_frame);
+        }
+        LogFlush();
+        ControlPoll();
+        start = now;
+        ++s_frame;
+    }
+    fclose(s_out);
+    return 0;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    LARGE_INTEGER f; QueryPerformanceFrequency(&f); g_qpcToUs = 1e6 / (double)f.QuadPart;
+    if (argc < 3) return 2;
+    dir = argv[2];
+    if (!lstrcmpW(argv[1], L"serve")) return Serve();
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) { printf("%-58s %s\n", what, ok ? "OK" : "FAIL"); fails += !ok; };
+    g_cfg.enforceDeadline = true; g_cfg.maxComponentBatch = 4; g_cfg.sampleIntervalUs = 1000;
+    ControlInit(dir.c_str(), "x.log");
+    ControlPoll();
+    check("no request: nothing happens", Ack().empty() && !ControlActive());
+    Request("id=a1\nEnforceDeadline=0\nMaxComponentBatch=0\nSampleIntervalUs=0\n"); ControlPoll();
+    check("request applied", !g_cfg.enforceDeadline && g_cfg.maxComponentBatch == 0 && g_cfg.sampleIntervalUs == 0 && ControlActive());
+    check("acknowledged with id, log and values", Ack().find("id=a1\nlog=x.log\n") == 0 && Ack().find("EnforceDeadline=0\n") != std::string::npos);
+    check("request file consumed", GetFileAttributesW((dir + L"\\control.txt").c_str()) == INVALID_FILE_ATTRIBUTES);
+    Request("id=a2\r\nMaxDeferFrames=7\r\n"); ControlPoll();
+    check("next request starts from the ini values", g_cfg.enforceDeadline && g_cfg.maxComponentBatch == 4 && g_cfg.maxDeferFrames == 7);
+    Request("id=a3\nEnforceDeadline=0\nBufferPoolSizeMB=8\n"); ControlPoll();
+    check("start-up-only key: refused, nothing applied", g_cfg.enforceDeadline && Ack().find("error=BufferPoolSizeMB") != std::string::npos);
+    Request("id=a4\nEnforceDeadline=\n"); ControlPoll();
+    check("missing number: refused", g_cfg.enforceDeadline && Ack().find("error=bad value") != std::string::npos);
+    g_cfg.streamHooks = false;
+    Request("id=a5\nEnforceDeadline=0\n"); ControlPoll();
+    check("streaming key without stream hooks: refused", g_cfg.enforceDeadline && Ack().find("needs TimeStates") != std::string::npos);
+    g_cfg.streamHooks = true;
+    Request("id=a6\nEnforceDeadline=0\n"); ControlPoll();
+    Request("id=a7\nrelease=1\n"); ControlPoll();
+    check("release: ini values back, ABTest may run", g_cfg.enforceDeadline && g_cfg.maxDeferFrames == 4 && !ControlActive());
+    printf(fails ? "FAILED\n" : "ALL PASSED\n");
+    return fails;
+}

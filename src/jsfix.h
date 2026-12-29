@@ -101,6 +101,11 @@ void StreamCountersTake(uint64_t& deferred, uint64_t& forced);
 // d3dhooks.cpp
 void InstallD3D12Hooks();                    // call after the game created its device
 
+// control.cpp
+void ControlInit(const wchar_t* dir, const char* logName);  // after LoadConfig + LogOpen
+void ControlPoll();                          // sampler thread, a few times per second
+bool ControlActive();                        // bench.py is driving: ABTest must not interfere
+
 // profiler.cpp
 void ProfilerStart();
 void ProfilerStop();

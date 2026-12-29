@@ -10,6 +10,7 @@ of traversal stutter and game-thread CPU load, not paper over them with ini twea
 - `re/names.tsv` — identified functions (address, name, confidence, evidence)
 - `re/config/` — config files extracted from the game's pak (reference only; game-owned, do not redistribute)
 - `tools/` — Python analysis tools (`jsre.py` core, `cvarmap.py`, `pakls.py`, `gen_hooks.py`, `analyze_hitches.py`)
+- `bench/` — SurvivorBench (submodule): records and replays the benchmark route
 - `src/` — the mod DLL (loaded as a `version.dll` proxy)
 - `test/` — wrapper ABI test, loader test, real-exe hook verification
 
@@ -41,6 +42,27 @@ python tools/analyze_hitches.py "<game>/SwGame/Binaries/Win64/JSFix/hitches_<tim
 Prints frame-time stats, timed GC calls, and which functions were on the game thread's stack
 during hitch frames. Unknown exe functions show as `sub_<address>`. Add names to `re/names.tsv`
 as they are identified.
+
+## Repeatable benchmark
+`bench/` is the SurvivorBench submodule (`git submodule update --init`). It flies one recorded route identically;
+`tools/bench.py` adds JSFix to it, so a run shows both how fast each mode was and why its slow frames were slow.
+
+1. Install UE4SS and, for displayed frames and GPU load, PresentMon (put it in `bench/`): see `bench/README.md`, steps 1-3.
+2. With the game closed: `python tools/bench.py install`
+3. In the game, record a route: **F7** start, **F9** new section, **F7** stop; **F8** previews it.
+4. Restart the game, load the save, then in an **administrator** terminal: `python tools/bench.py run --label "v0.6"`
+
+Results go to `bench-results/<time>_<label>/`: `report.html`, plus one `.txt` call-stack analysis per profiled flight.
+Use `--pairs 6` or more for a result to rely on. For settings that need a restart (allocator sizes, FastAppendTags), run
+once per launch with `--single` and compare with `python tools/bench.py report DIR DIR`.
+See `re/notes/12-repeatable-benchmark.md`.
+
+### Tests
+```
+g++ -std=c++17 -O2 -municode -static -o build/test_control.exe test/test_control.cpp src/control.cpp
+mkdir -p build/ctl && build/test_control.exe unit build/ctl
+python test/test_bench.py
+```
 
 ### Safety
 - Only acts inside `JediSurvivor.exe`; only hooks if the exe build matches exactly.

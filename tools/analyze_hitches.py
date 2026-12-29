@@ -2,7 +2,8 @@
 
 Log format (one record per line):
   M <idx> <module> <base> <size>     module table (M-RESET starts a new table)
-  T <frame> <ms>                     every frame's duration (game-thread tick to tick)
+  T <frame> <ms> <start_us>          every frame's duration (game-thread tick to tick), QPC start (0.6+)
+  R <frame> <id> key=value ...       bench.py changed live settings (0.6+)
   H <frame> <ms> <start_us>          a hitch frame
   E <frame> <hook> <start_ms> <dur_ms> <depth>   timed hooked call
   S <frame> <t_ms> <mod>:<rva> ...   one game-thread stack sample, innermost first

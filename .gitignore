@@ -2,3 +2,5 @@ __pycache__/
 *.gpr
 *.rep/
 build/
+bench-results/
+comparison.html

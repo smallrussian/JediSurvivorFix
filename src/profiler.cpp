@@ -398,7 +398,7 @@ static void ReportFrames() {
         uint64_t f = s_lastReported + 1;
         uint64_t t0 = s_frameStart[f % kFrameRing], t1 = s_frameStart[(f + 1) % kFrameRing];
         double ms = (t1 - t0) * g_qpcToUs / 1000.0;
-        if (g_cfg.logAllFrameTimes) Logf("T %llu %.3f\n", (unsigned long long)f, ms);
+        if (g_cfg.logAllFrameTimes) Logf("T %llu %.3f %llu\n", (unsigned long long)f, ms, (unsigned long long)(t0 * g_qpcToUs));
         bool hitch = ms >= g_cfg.hitchThresholdMs;
         if (hitch) Logf("H %llu %.3f %llu\n", (unsigned long long)f, ms, (unsigned long long)(t0 * g_qpcToUs));
 
@@ -514,17 +514,18 @@ static DWORD WINAPI SamplerMain(void*) {
 
     HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /*CREATE_WAITABLE_TIMER_HIGH_RESOLUTION*/, TIMER_ALL_ACCESS);
     if (!timer) timeBeginPeriod(1);
-    uint64_t lastFlush = Qpc(), lastDiscover = 0;
+    uint64_t lastFlush = Qpc(), lastDiscover = 0, lastControl = 0;
     const uint64_t second = (uint64_t)(1e6 / g_qpcToUs);
 
     while (s_run) {
         if (s_modsDirty) RefreshModules();
         uint64_t now = Qpc();
         if (now - lastDiscover > second / 2) { DiscoverRenderThreads(); lastDiscover = now; }
+        if (now - lastControl > second / 5) { ControlPoll(); lastControl = now; }
         if (g_cfg.sampleIntervalUs)
             for (int i = 0; i < 3; ++i) SampleOne(i);
         ReportFrames();
-        if (g_cfg.abTest) ABTestTick(second);
+        if (g_cfg.abTest && !ControlActive()) ABTestTick(second);
         if (Qpc() - lastFlush > second) {
             uint64_t dropped = s_evDropped.exchange(0);
             if (dropped) Logf("X dropped_events %llu\n", (unsigned long long)dropped);
@@ -533,7 +534,9 @@ static DWORD WINAPI SamplerMain(void*) {
         }
         if (timer) {
             LARGE_INTEGER due;
-            due.QuadPart = -(LONGLONG)g_cfg.sampleIntervalUs * 10;
+            // sampling off (0): still wake every ms to report frames, but never spin
+            uint32_t us = g_cfg.sampleIntervalUs ? g_cfg.sampleIntervalUs : 1000;
+            due.QuadPart = -(LONGLONG)us * 10;
             SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE);
             WaitForSingleObject(timer, 100);
         } else {

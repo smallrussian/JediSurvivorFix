@@ -15,6 +15,8 @@ uintptr_t g_exeBase = 0;
 
 static CRITICAL_SECTION s_logLock;
 static FILE* s_log = nullptr;
+static wchar_t s_logDir[MAX_PATH];
+static char s_logName[64];
 
 static void ExeDir(wchar_t* out, DWORD n) {
     GetModuleFileNameW(nullptr, out, n);
@@ -28,11 +30,13 @@ void LogOpen() {
     ExeDir(path, MAX_PATH);
     lstrcatW(path, L"JSFix");
     CreateDirectoryW(path, nullptr);
+    lstrcpyW(s_logDir, path);
     SYSTEMTIME st;
     GetLocalTime(&st);
     wchar_t file[64];
     swprintf(file, 64, L"\\hitches_%04d%02d%02d_%02d%02d%02d.log", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     lstrcatW(path, file);
+    snprintf(s_logName, sizeof s_logName, "%ls", file + 1);
     s_log = _wfopen(path, L"wb");
     if (s_log) setvbuf(s_log, nullptr, _IOFBF, 1 << 20);
 }
@@ -106,7 +110,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         LoadConfig();
         FixesInit(g_exeBase);
         LogOpen();
-        Logf("JSFix 0.5  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("JSFix 0.6  exe base %llx\n", (unsigned long long)g_exeBase);
         Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d d3d12=%d d3d_min_us=%u niagara=%d\n",
              g_cfg.hitchThresholdMs, g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs,
              g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags, g_cfg.d3d12Hooks, g_cfg.d3dMinUs, g_cfg.niagaraHook);
@@ -114,6 +118,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         // so no thread can be executing the bytes we overwrite.
         if (g_cfg.hooksEnabled) InstallHooks();
         if (BuildMatches()) ApplyAllocatorFixes(g_exeBase);
+        ControlInit(s_logDir, s_logName);
         if (g_cfg.profilerEnabled) ProfilerStart();
         LogFlush();
     } else if (reason == DLL_PROCESS_DETACH) {
