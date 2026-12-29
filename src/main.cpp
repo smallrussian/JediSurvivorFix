@@ -81,6 +81,7 @@ static void LoadConfig() {
     g_cfg.maxComponentBatch = I(L"Streaming", L"MaxComponentBatch", g_cfg.maxComponentBatch);
     g_cfg.abTest           = I(L"Streaming", L"ABTest", g_cfg.abTest) != 0;
     g_cfg.abBlockSeconds   = I(L"Streaming", L"ABBlockSeconds", g_cfg.abBlockSeconds);
+    g_cfg.abStartDelaySeconds = I(L"Streaming", L"ABStartDelaySeconds", g_cfg.abStartDelaySeconds);
 }
 
 static bool CheckGameExe() {

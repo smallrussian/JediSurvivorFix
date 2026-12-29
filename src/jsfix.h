@@ -29,7 +29,8 @@ struct Config {
     uint32_t maxDeferFrames    = 4;       // never defer a level more than this many frames in a row
     uint32_t maxComponentBatch = 4;       // cap components per IncrementalUpdateComponents call (0 = stock)
     bool     abTest            = false;   // alternate the streaming changes on/off in random blocks
-    uint32_t abBlockSeconds    = 20;
+    uint32_t abBlockSeconds    = 10;
+    uint32_t abStartDelaySeconds = 60;
 };
 
 extern Config g_cfg;

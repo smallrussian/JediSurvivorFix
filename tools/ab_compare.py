@@ -22,7 +22,7 @@ for line in open(a.log, encoding="utf-8", errors="replace"):
         continue
     if p[0] == "T":
         frames[int(p[1])] = float(p[2])
-    elif p[0] == "B":
+    elif p[0] == "B" and len(p) == 3 and p[1].isdigit():
         switches.append((int(p[1]), int(p[2])))
     elif p[0] == "E" and p[2] == "FrameEndSync_Sync":
         waits[int(p[1])] = waits.get(int(p[1]), 0.0) + float(p[4])

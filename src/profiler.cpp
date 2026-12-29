@@ -441,8 +441,9 @@ static void ReportFrames() {
 static std::atomic<bool> s_run{false};
 static HANDLE s_thread = nullptr;
 
-// In-session A/B test of the streaming changes: every AbBlockSeconds pick "on"
-// (the ini values) or "off" (stock behaviour) at random and log "B <frame> <0|1>".
+// In-session A/B test of the streaming changes. After ABStartDelaySeconds, blocks of
+// ABBlockSeconds alternate in balanced pairs (each pair = one "on" + one "off", order
+// random), logging "B <frame> <0|1>". "On" = the ini values, "off" = stock behaviour.
 // Both settings are read live by stream.cpp, so the switch takes effect at once;
 // plain stores are fine (the game thread only reads them).
 static void ABTestTick(uint64_t second) {
@@ -450,16 +451,29 @@ static void ABTestTick(uint64_t second) {
     static bool onEnforce;
     static uint32_t onBatch;
     static uint64_t nextSwitch = 0, rng = 0;
+    static int pairPos = 0;
+    static bool pairFirst = false;
     uint64_t now = Qpc();
     if (!init) {
         init = true;
         onEnforce = g_cfg.enforceDeadline;
         onBatch = g_cfg.maxComponentBatch;
         rng = now | 1;
+        // during the start delay run "on" but do not record a block
+        nextSwitch = now + second * g_cfg.abStartDelaySeconds;
+        Logf("B-START delay %u s, blocks %u s\n", g_cfg.abStartDelaySeconds, g_cfg.abBlockSeconds);
+        return;
     }
     if (now < nextSwitch) return;
-    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;           // xorshift64
-    bool on = (rng >> 32) & 1;
+    bool on;
+    if (pairPos == 0) {
+        rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;       // xorshift64
+        pairFirst = (rng >> 32) & 1;
+        on = pairFirst;
+    } else {
+        on = !pairFirst;
+    }
+    pairPos ^= 1;
     g_cfg.enforceDeadline = on && onEnforce;
     g_cfg.maxComponentBatch = on ? onBatch : 0;
     nextSwitch = now + second * (g_cfg.abBlockSeconds ? g_cfg.abBlockSeconds : 20);
