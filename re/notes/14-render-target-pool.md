@@ -12,7 +12,7 @@ Data: the two full 100 s flights of 2026-12-29 (`bench-results/20261229-185909_v
 - `FindFreeElementInternal` (142dfd400): reuses only an exact match that is free, else creates a committed texture.
 
 So a pool sitting above its limit deletes every shadow map that goes unused for 3 frames, then pays to make it again.
-**Inferred, not yet measured:** that the live pool sits above the limit. The new `G` log line shows it.
+Measured since (below): with the stock 400 MB limit the live pool holds 754-1133 MB, so it is always over the limit.
 
 ## Fix
 `[Fixes] RenderTargetPoolMB=1200` (0 = stock): `limit = max(min(cvar, 2000), RenderTargetPoolMB)`. 13 bytes at 142e0ae83
@@ -22,7 +22,35 @@ Cost: up to the difference in video memory.
 
 ## Tests
 `test/test_poollimit.cpp` runs the patched instructions (stock, raised, back to stock) and checks the patch on the real exe.
-**Not yet run in the game.**
 
-## Next, once measured
-Level streaming spike at ~18.7 s; heap creation (16-20 MB) at ~20.3 s; the unexplained slow frames.
+## Result in the game (`bench-results/20261229-222531_v0.7.0`)
+100 s route, order on-off-off-on, no warm-up. "Off" = pool fix and streaming changes off together, so this is their combined effect.
+
+| | on 1 | on 2 | off 1 | off 2 |
+|---|---|---|---|---|
+| average fps | 118.2 | 122.7 | 121.2 | 122.1 |
+| 1% low fps | 47.5 | 51.3 | 40.2 | 41.9 |
+| hitches (bench definition, >= 16 ms) | 75 | 56 | 219 | 211 |
+| displayed frames > 25 ms | 19 | 17 | 39 | 27 |
+| worst frame ms | 87 | 49 | 84 | 89 |
+| pool textures created | 101 | 94 | 1068 | 1038 |
+| time creating them, s | 0.33 | 0.35 | 3.35 | 3.22 |
+| pool MB, median / max | 1193 / 1199 | 1196 / 1199 | 954 / 1133 | 955 / 1132 |
+
+Caveats: two flights per mode. Three flights are marked invalid because the game reported itself paused for some ticks
+(on 1: 0, off 1: 152, off 2: 178, on 2: 43, of ~12,000); why is unknown. Total GPU memory in use reached ~14 GB of 16.
+With the fix on the pool fills to our limit, so it still evicts a little.
+
+## Hitches left with the fix on (131)
+No cause assigned 83, resource creation 35, streaming 7, GC 5, tags 1. The 83 split (first match wins):
+- 23: a GPU memory allocation of >= 3 ms on another thread overlaps (mostly 16 MB upload buffers, 16-19 MB heaps, 4096^2 textures).
+  Only ~2.5% of ordinary frames overlap one. Likely lock contention in the driver/D3D12; not proven.
+- 21: game thread waiting for the render thread. In the older profiled flight, 23% of render-thread samples in otherwise
+  unexplained slow frames were waiting on worker tasks from 142db1270 (not yet identified).
+- 16: game thread itself busy, no hooked function responsible.
+- 23: the engine frame was normal; the delay appeared only at presentation.
+
+## Next
+1. The other-thread allocations: 16 MB is our own UploadPageSizeMB, so test 8 MB, or allocate pages ahead of time.
+2. Identify 142db1270 and what its workers are doing.
+3. The level streaming spike at ~18.7 s.
