@@ -25,3 +25,13 @@ With the tick fixed, recording works in the game (18:39, 4.7 s route). Flying it
 last parameter, `bDisableInput` (read from the reflection data in the exe). `bench.py install`
 now adds `false` to the mod's two calls; the `bench/` submodule stays unmodified. The parameter
 lists of the other engine functions the mod calls were read the same way and match.
+
+## First full-route flights and a crash (2026-12-29 19:03)
+
+Route `route_20261229_185348` (100.1 s). Two fix-on flights finished (119.4 fps in the measured one,
+which was paused for 24 ticks); the game crashed while holding at the start of the first stock flight.
+- Render thread null read at exe+0x35a8d95, reached from exe+0x363e4f0 (refers to `r.RayTracing.AsyncBuild`).
+  The virtual call just before it takes a hidden return buffer, so it should return that buffer's address;
+  it returned 0. That suggests the object had been freed or replaced (inference: its memory is not in the dump).
+- Stock values were applied at frame 52072, the crash is at 52294. No streaming state >= 250 us was logged
+  in between, so the changed settings had little or nothing to act on. One crash only: trigger not established.
