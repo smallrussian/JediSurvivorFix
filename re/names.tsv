@@ -74,3 +74,15 @@
 1427c3b50	FSceneRenderer::AllocateShadowAtlas	medium	packs projected shadows into L"ShadowDepthAtlas" targets
 1427c49a0	FSceneRenderer::AllocateShadowDepthTargets	medium	calls 1427c2a40 and 1427c3b50
 1464dded0	GRenderTargetPool	high	+0x20/+0x28 targets array, +0x50 AllocationLevelInKB
+142db1270	FRHICommandListBase::WaitForDispatch	high	string "Deadlock in FRHICommandListBase::WaitForDispatch."
+1427361d0	FSceneRenderer::ComputeViewVisibility(part)	low	string "FetchVisibilityForPrimitives"; under InitViews
+141f3a8c0	UObject::ProcessEvent	medium	AActor::ProcessEvent (1432dc6d0) -> UE4SS hook -> here -> script VM
+1432dc6d0	AActor::ProcessEvent	medium	calls 141f3a8c0 through the UE4SS hook
+1436527c0	UWorld::Tick	high	string "WorldTickMisc"
+14364e6f0	UWorld::RunTickGroup	medium	string "ETickingGroup"
+14364e870	UWorld::SendAllEndOfFrameUpdates	high	string "EndOfFrameUpdates"
+143410fc0	FActorComponentTickFunction::ExecuteTick	medium	tick executor child; leads to component ticks
+1432ce150	FActorTickFunction::ExecuteTick	medium	tick executor child; leads to AActor::ProcessEvent
+141dd2ff0	UClass::FindFunctionByName	medium	per-class map, then SRW-locked super map; searched by name
+141c14ce0	FTaskGraphImplementation::QueueTask	low	own time is SetEvent waking workers
+14209dc20	FSlateApplication::Tick	medium	string "Tick", called from FEngineLoop::Tick outside the world
