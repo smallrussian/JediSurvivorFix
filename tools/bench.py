@@ -288,7 +288,7 @@ def run(a):
             "game_build": f"{st.st_size}-{int(st.st_mtime)}", "system": sb.system_info(),
             "frame_source": "PresentMon" if presentmon else "JSFix engine frames"}
     docs = {m: {**base, "label": f"{a.label} {m}", "mode": m, "runs": []} for m in modes}
-    flights = 1 + a.pairs * len(modes) + (0 if a.no_diagnose else len(modes))
+    flights = (not a.no_first_pass) + a.pairs * len(modes) + (0 if a.no_diagnose else len(modes))
     print(f"Route {route}: {flights} flights, about {flights * (duration + a.settle + 4) / 60:.0f} min. Frame times: {base['frame_source']}.")
     if not presentmon:
         print("  (put the PresentMon 2.x console exe in bench/ to measure displayed frames and GPU load)")
@@ -300,10 +300,13 @@ def run(a):
 
     order = list(modes)
     try:
-        first = fly(ctx, "00_first_pass", modes["JSFix"], True)
-        docs["JSFix"]["first_pass"] = first
+        if not a.no_first_pass:
+            docs["JSFix"]["first_pass"] = fly(ctx, "00_first_pass", modes["JSFix"], True)
         for n in range(1, a.pairs + 1):
-            random.shuffle(order)
+            if n % 2:
+                random.shuffle(order)
+            else:
+                order.reverse()   # A B B A: neither mode always flies first
             for m in order:
                 docs[m]["runs"].append({**fly(ctx, f"{n:02d}_{m}", modes[m], False), "pair": n})
             save(list(docs.values()), out)
@@ -317,7 +320,7 @@ def run(a):
         except Err:
             print("  note: could not restore the JSFix.ini values; they return when the game restarts")
     if not a.no_diagnose:
-        analyze(out, [f"diagnose_{m}" for m in modes] + ["00_first_pass"])
+        analyze(out, [f"diagnose_{m}" for m in modes] + ([] if a.no_first_pass else ["00_first_pass"]))
     print(f"Report: {out / 'report.html'}")
 
 
@@ -486,6 +489,7 @@ def main():
     a.add_argument("--on", default="", help="live settings for the JSFix mode (default: JSFix.ini)")
     a.add_argument("--off", default=STOCK, help=f"live settings for the stock mode (default: {STOCK})")
     a.add_argument("--no-diagnose", action="store_true", help="skip the profiled flights at the end")
+    a.add_argument("--no-first-pass", action="store_true", help="skip the profiled warm-up flight at the start")
     a.add_argument("--route")
     a.add_argument("--settle", type=float, default=8)
     a.add_argument("--countdown", type=int, default=10)

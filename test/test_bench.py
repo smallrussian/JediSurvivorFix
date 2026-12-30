@@ -80,7 +80,7 @@ class EndToEnd(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def args(self, **kw):
-        return Namespace(**{**dict(label="t", pairs=3, single=False, on="", off=bench.STOCK, no_diagnose=False, route=None,
+        return Namespace(**{**dict(label="t", pairs=3, single=False, on="", off=bench.STOCK, no_diagnose=False, no_first_pass=False, route=None,
                                    settle=0, countdown=0, presentmon=None, no_presentmon=True), **kw})
 
     def test_session(self):
@@ -109,6 +109,17 @@ class EndToEnd(unittest.TestCase):
         keep = os.environ.get("BENCH_KEEP")
         if keep:
             shutil.copy(out / "report.html", keep)
+
+    def test_short_session(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            bench.run(self.args(pairs=2, no_first_pass=True, no_diagnose=True))
+        out = next((self.dir / "results").iterdir())
+        logs = sorted((p for p in out.glob("*.log")), key=lambda p: p.stat().st_mtime)
+        names = [p.stem for p in logs]
+        self.assertEqual(len(names), 4)      # only the measured flights, in A B B A order
+        self.assertEqual([n[:2] for n in names], ["01", "01", "02", "02"])
+        self.assertEqual(names[1][3:], names[2][3:])
+        self.assertTrue((out / "report.html").exists())
 
     def test_bad_setting_fails_before_flying(self):
         with self.assertRaisesRegex(bench.Err, "BufferPoolSizeMB cannot be changed"):
