@@ -80,7 +80,7 @@ class EndToEnd(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def args(self, **kw):
-        return Namespace(**{**dict(label="t", pairs=3, single=False, on="", off=bench.STOCK, no_diagnose=False, no_first_pass=False, route=None,
+        return Namespace(**{**dict(label="t", pairs=3, single=False, on="", off=bench.STOCK, no_diagnose=False, no_first_pass=False, record=False, route=None,
                                    settle=0, countdown=0, presentmon=None, no_presentmon=True), **kw})
 
     def test_session(self):
@@ -120,6 +120,16 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual([n[:2] for n in names], ["01", "01", "02", "02"])
         self.assertEqual(names[1][3:], names[2][3:])
         self.assertTrue((out / "report.html").exists())
+
+    def test_record(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            bench.run(self.args(record=True))
+        out = next((self.dir / "results").iterdir())
+        self.assertEqual({p.name for p in out.iterdir()}, {"record.log", "record.json"})
+        self.assertIn("\nSR ", (out / "record.log").read_text("utf-8"))
+        log = (self.js / "hitches_test.log").read_text("utf-8")
+        self.assertIn("threshold_ms=0", log)
+        self.assertIn(" released", log)
 
     def test_bad_setting_fails_before_flying(self):
         with self.assertRaisesRegex(bench.Err, "BufferPoolSizeMB cannot be changed"):

@@ -213,10 +213,10 @@ def parse_values(text):
     return out
 
 
-def fly(ctx, name, values, profiled):
+def fly(ctx, name, values, profiled, stacks_from_ms=16):
     """One flight. Returns the SurvivorBench run record plus the JSFix view of the same frames."""
     jsfix, out = ctx["jsfix"], ctx["out"]
-    applied = jsfix.control({**values, "SampleIntervalUs": 1000 if profiled else 0, **({"HitchThresholdMs": 16} if profiled else {})})
+    applied = jsfix.control({**values, "SampleIntervalUs": 1000 if profiled else 0, **({"HitchThresholdMs": stacks_from_ms} if profiled else {})})
     jsfix.skip()
     raw = out / f"{name}.csv"
     proc = sb.start_capture(ctx["presentmon"], ctx["exe"], raw) if ctx["presentmon"] else None
@@ -267,7 +267,7 @@ def run(a):
     if not re.fullmatch(r"[\w-]+", route, re.ASCII) or not route_file.exists():
         raise Err(f"route {route} does not exist")
     duration, sections = sb.read_route(route_file)
-    modes = {"JSFix": parse_values(a.on)} if a.single else {"Stock": parse_values(a.off), "JSFix": parse_values(a.on)}
+    modes = {"JSFix": parse_values(a.on)} if a.single or a.record else {"Stock": parse_values(a.off), "JSFix": parse_values(a.on)}
     presentmon = None
     if not a.no_presentmon:
         try:
@@ -288,7 +288,7 @@ def run(a):
             "game_build": f"{st.st_size}-{int(st.st_mtime)}", "system": sb.system_info(),
             "frame_source": "PresentMon" if presentmon else "JSFix engine frames"}
     docs = {m: {**base, "label": f"{a.label} {m}", "mode": m, "runs": []} for m in modes}
-    flights = (not a.no_first_pass) + a.pairs * len(modes) + (0 if a.no_diagnose else len(modes))
+    flights = 1 if a.record else (not a.no_first_pass) + a.pairs * len(modes) + (0 if a.no_diagnose else len(modes))
     print(f"Route {route}: {flights} flights, about {flights * (duration + a.settle + 4) / 60:.0f} min. Frame times: {base['frame_source']}.")
     if not presentmon:
         print("  (put the PresentMon 2.x console exe in bench/ to measure displayed frames and GPU load)")
@@ -300,6 +300,11 @@ def run(a):
 
     order = list(modes)
     try:
+        if a.record:                     # call stacks of every frame, not only the slow ones
+            rec = fly(ctx, "record", modes["JSFix"], True, stacks_from_ms=0)
+            (out / "record.json").write_text(json.dumps({**base, "label": a.label, "run": rec}, indent=1), "utf-8")
+            print(f"Recorded: {out / 'record.log'}")
+            return
         if not a.no_first_pass:
             docs["JSFix"]["first_pass"] = fly(ctx, "00_first_pass", modes["JSFix"], True)
         for n in range(1, a.pairs + 1):
@@ -490,6 +495,7 @@ def main():
     a.add_argument("--off", default=STOCK, help=f"live settings for the stock mode (default: {STOCK})")
     a.add_argument("--no-diagnose", action="store_true", help="skip the profiled flights at the end")
     a.add_argument("--no-first-pass", action="store_true", help="skip the profiled warm-up flight at the start")
+    a.add_argument("--record", action="store_true", help="one flight only, logging call stacks for every frame")
     a.add_argument("--route")
     a.add_argument("--settle", type=float, default=8)
     a.add_argument("--countdown", type=int, default=10)
