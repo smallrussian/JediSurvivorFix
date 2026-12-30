@@ -436,6 +436,19 @@ def game_running():
     return sb.GAME_EXE.lower() in done.stdout.lower()
 
 
+def patch_mod(ue4ss):
+    """Respawn added a sixth parameter (bDisableInput) to SetViewTargetWithBlend; the mod passes
+    the five of stock Unreal, so every flight stops at the camera switch."""
+    path = ue4ss / "Mods/SurvivorBench/Scripts/main.lua"
+    old = path.read_bytes()
+    new, n = re.subn(rb"(:SetViewTargetWithBlend\([\w.]+, 0, 0, 0, false)\)", rb"\1, false)", old)
+    if n:
+        path.write_bytes(new)
+        print("Camera call adapted to this game")
+    elif b"0, 0, 0, false, false)" not in old:
+        print("warning: the mod's camera call has changed, flights may fail")
+
+
 def install(game):
     win64 = Path(game) / "SwGame/Binaries/Win64"
     if not (win64 / sb.GAME_EXE).exists():
@@ -457,6 +470,7 @@ def install(game):
     sb.install(game)
     ue4ss = win64 / "ue4ss" if (win64 / "ue4ss").is_dir() else win64
     shutil.copytree(ROOT / "assets/UE4SS_Signatures", ue4ss / "UE4SS_Signatures", dirs_exist_ok=True)
+    patch_mod(ue4ss)
     print(f"Engine tick signature installed to {ue4ss / 'UE4SS_Signatures'}")
 
 

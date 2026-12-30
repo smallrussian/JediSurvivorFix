@@ -17,3 +17,11 @@ Fix:
   and UE4SS's detour does not land on JSFix's jump.
 
 Check after a launch: the UE4SS log must give the tick as exe base + 0x355b210.
+
+## Follow-up: camera switch
+
+With the tick fixed, recording works in the game (18:39, 4.7 s route). Flying it back failed:
+`UFunction expected 6 parameters, received 5`. This fork's `SetViewTargetWithBlend` has an extra
+last parameter, `bDisableInput` (read from the reflection data in the exe). `bench.py install`
+now adds `false` to the mod's two calls; the `bench/` submodule stays unmodified. The parameter
+lists of the other engine functions the mod calls were read the same way and match.
