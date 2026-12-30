@@ -13,6 +13,7 @@ static uint64_t s_frame = 1;
 static FILE* s_out = nullptr;
 uint64_t CurrentFrame() { return s_frame; }
 void Logf(const char* fmt, ...) { if (!s_out) return; va_list ap; va_start(ap, fmt); vfprintf(s_out, fmt, ap); va_end(ap); }
+bool RenderPoolPatched() { return true; }
 void LogFlush() { if (s_out) fflush(s_out); }
 }  // namespace jsfix
 using namespace jsfix;
@@ -70,6 +71,8 @@ int wmain(int argc, wchar_t** argv) {
     check("request file consumed", GetFileAttributesW((dir + L"\\control.txt").c_str()) == INVALID_FILE_ATTRIBUTES);
     Request("id=a2\r\nMaxDeferFrames=7\r\n"); ControlPoll();
     check("next request starts from the ini values", g_cfg.enforceDeadline && g_cfg.maxComponentBatch == 4 && g_cfg.maxDeferFrames == 7);
+    Request("id=a2b\nRenderTargetPoolMB=0\n"); ControlPoll();
+    check("render pool limit switches live", g_cfg.renderTargetPoolMB == 0 && Ack().find("RenderTargetPoolMB=0\n") != std::string::npos);
     Request("id=a3\nEnforceDeadline=0\nBufferPoolSizeMB=8\n"); ControlPoll();
     check("start-up-only key: refused, nothing applied", g_cfg.enforceDeadline && Ack().find("error=BufferPoolSizeMB") != std::string::npos);
     Request("id=a4\nEnforceDeadline=\n"); ControlPoll();

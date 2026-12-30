@@ -16,6 +16,7 @@
 // temporary open-addressing hash set. Small merges keep the linear path.
 #include "jsfix.h"
 #include <cstring>
+#include <initializer_list>
 
 namespace jsfix {
 
@@ -181,6 +182,82 @@ void ApplyAllocatorFixes(uintptr_t exeBase) {
         if (!IsPow2(pageSize) || pageSize > (64u << 20)) Logf("fix: UploadPageSizeMB rejected (power of two, <= 64)\n");
         else ApplyImm(exeBase, kUploadPageSize, pageSize);
     }
+}
+
+// FIX 4: render target pool limit (re/notes/14)
+// ------------------------------------------------------------
+// FRenderTargetPool::TickPoolElements (exe 0x142E0AE20) deletes any target unused for 3 frames
+// while the pool holds more than r.RenderTargetPoolMin MB. Shadow maps come and go, so the same
+// few sizes are deleted and re-created (~3 ms each, on the render thread) all the time.
+//     r12d = min(cvar, 2000)            // 13 bytes at 0x142E0AE83
+// becomes a jump to a stub computing
+//     r12d = max(min(cvar, 2000), floor)
+// `floor` lives next to the stub, so it can change while the game runs (0 = stock).
+static constexpr uint32_t kPoolLimitSite = 0x2E0AE83;
+static constexpr uint32_t kPoolObject = 0x64DDED0;      // GRenderTargetPool
+static constexpr uint32_t kPoolCvarPtr = 0x6A251A8;     // cached r.RenderTargetPoolMin data (int at +4 on the render thread)
+static const uint8_t kPoolLimitBytes[13] = {0x41, 0xBC, 0xD0, 0x07, 0x00, 0x00,   // mov r12d, 2000
+                                            0x41, 0x3B, 0xCC,                     // cmp ecx, r12d
+                                            0x44, 0x0F, 0x4C, 0xE1};              // cmovl r12d, ecx
+static constexpr int kFloorOffset = 64;                 // in the stub block, 4-byte aligned
+static volatile LONG* s_poolFloor = nullptr;
+static uintptr_t s_poolExe = 0;
+
+bool PatchPoolLimit(uint8_t* site, uint8_t* stub) {
+    if (memcmp(site, kPoolLimitBytes, sizeof kPoolLimitBytes) != 0) return false;
+    const intptr_t rel = (intptr_t)stub - (intptr_t)(site + 5);
+    if (rel != (int32_t)rel) return false;
+    uint8_t* p = stub;
+    auto ripOp = [&](std::initializer_list<uint8_t> op) {   // instruction whose last field is disp32 -> floor
+        for (uint8_t b : op) *p++ = b;
+        const int32_t d = (int32_t)(stub + kFloorOffset - (p + 4));
+        memcpy(p, &d, 4);
+        p += 4;
+    };
+    memcpy(p, kPoolLimitBytes, sizeof kPoolLimitBytes);
+    p += sizeof kPoolLimitBytes;
+    ripOp({0x44, 0x3B, 0x25});               // cmp   r12d, [floor]
+    ripOp({0x44, 0x0F, 0x4C, 0x25});         // cmovl r12d, [floor]
+    *p++ = 0xFF; *p++ = 0x25;                // jmp   qword ptr [rip+0]
+    memset(p, 0, 4); p += 4;
+    const uint64_t back = (uint64_t)(site + sizeof kPoolLimitBytes);
+    memcpy(p, &back, 8);
+    s_poolFloor = (volatile LONG*)(stub + kFloorOffset);
+    *s_poolFloor = 0;
+
+    DWORD old;
+    if (!VirtualProtect(site, sizeof kPoolLimitBytes, PAGE_EXECUTE_READWRITE, &old)) { s_poolFloor = nullptr; return false; }
+    uint8_t patch[sizeof kPoolLimitBytes];
+    memset(patch, 0x90, sizeof patch);
+    patch[0] = 0xE9;
+    const int32_t rel32 = (int32_t)rel;
+    memcpy(patch + 1, &rel32, 4);
+    memcpy(site, patch, sizeof patch);
+    VirtualProtect(site, sizeof kPoolLimitBytes, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), site, sizeof patch);
+    return true;
+}
+
+bool RenderPoolPatched() { return s_poolFloor != nullptr; }
+void SetRenderPoolFloor(uint32_t mb) { if (s_poolFloor) InterlockedExchange(s_poolFloor, (LONG)(mb > 4000 ? 4000 : mb)); }
+
+void ApplyRenderPoolFix(uintptr_t exeBase) {
+    s_poolExe = exeBase;
+    uint8_t* stub = AllocNear(exeBase, 0x1000);
+    if (!stub || !PatchPoolLimit((uint8_t*)(exeBase + kPoolLimitSite), stub)) { Logf("fix: RenderTargetPool SKIPPED\n"); return; }
+    SetRenderPoolFloor(g_cfg.renderTargetPoolMB);
+    Logf("fix: RenderTargetPool     at least %u MB%s\n", g_cfg.renderTargetPoolMB, g_cfg.renderTargetPoolMB ? "" : " (stock)");
+}
+
+// "G <frame> <targets> <pool MB> <game's limit MB> <our minimum MB>". Plain ints owned by the render thread.
+void RenderPoolPoll(uint64_t frame) {
+    if (!s_poolFloor) return;
+    SetRenderPoolFloor(g_cfg.renderTargetPoolMB);
+    auto* cvar = *(const volatile int32_t* const volatile*)(s_poolExe + kPoolCvarPtr);
+    if (!cvar) return;                                  // pool has not ticked yet
+    auto* pool = (const volatile uint8_t*)(s_poolExe + kPoolObject);
+    Logf("G %llu %d %u %d %ld\n", (unsigned long long)frame, *(const volatile int32_t*)(pool + 0x28),
+         *(const volatile uint32_t*)(pool + 0x50) / 1024, cvar[1], (long)*s_poolFloor);
 }
 
 void FixesInit(uintptr_t exeBase) {

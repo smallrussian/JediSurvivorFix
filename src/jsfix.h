@@ -22,6 +22,7 @@ struct Config {
     uint32_t bufferPoolMaxAllocKB = 2048; // D3D12 default-buffer pool max sub-allocation (stock 512); 0 = stock
     uint32_t bufferPoolSizeMB  = 16;      // D3D12 default-buffer pool size (stock 8); 0 = stock
     uint32_t uploadPageSizeMB  = 16;      // D3D12 upload fast-allocator page size (stock 4); 0 = stock
+    uint32_t renderTargetPoolMB = 1200;   // keep at least this much in the render target pool; 0 = stock limit
     // streaming (stream.cpp)
     bool     streamHooks       = true;    // wrap streaming state tables (timing)
     uint32_t stateMinUs        = 250;     // log streaming state calls at least this long
@@ -78,6 +79,7 @@ bool LoadRealVersionDll();
 
 // hook.cpp
 bool InstallHooks();
+uint8_t* AllocNear(uintptr_t target, size_t size);   // RWX memory within +-2 GB, or nullptr
 bool BuildMatches();   // exe is the analyzed build (timestamp + image size)
 const char* HookName(int id);
 int HookCount();
@@ -86,6 +88,11 @@ int HookId(const char* name);  // -1 if absent
 // fixes.cpp
 void FixesInit(uintptr_t exeBase);
 void ApplyAllocatorFixes(uintptr_t exeBase);   // DllMain, before the game creates its D3D12 device
+bool PatchPoolLimit(uint8_t* site, uint8_t* stub);  // rendertarget pool; exposed for the test
+void ApplyRenderPoolFix(uintptr_t exeBase);
+bool RenderPoolPatched();
+void SetRenderPoolFloor(uint32_t mb);
+void RenderPoolPoll(uint64_t frame);         // apply the live setting and log the pool's size
 void* ReplacementFor(const char* hookName);  // nullptr = not replaced / disabled
 struct TagStats { uint64_t calls, sumDst, sumSrc, maxDst, qpc; };
 void TagStatsTake(TagStats& out);           // read and reset

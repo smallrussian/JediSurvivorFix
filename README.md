@@ -61,6 +61,8 @@ See `re/notes/12-repeatable-benchmark.md`.
 ```
 g++ -std=c++17 -O2 -municode -static -o build/test_control.exe test/test_control.cpp src/control.cpp
 mkdir -p build/ctl && build/test_control.exe unit build/ctl
+g++ -std=c++17 -O2 -static -o build/test_poollimit.exe test/test_poollimit.cpp src/fixes.cpp
+build/test_poollimit.exe "<game>/SwGame/Binaries/Win64/JediSurvivor.exe"
 python test/test_bench.py
 ```
 

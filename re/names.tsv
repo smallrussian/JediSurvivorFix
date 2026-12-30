@@ -34,7 +34,6 @@
 142253650	FD3D12Adapter::CreateCommittedResource	high	ID3D12Device vtbl+0xd8 (slot 27) with IID_ID3D12Resource; heap flags NOT_ZEROED if adapter+0xAD; E_OUTOFMEMORY -> free + retry
 1422532d0	FD3D12Adapter::CreateBuffer(committed)	medium	builds D3D12_HEAP_PROPERTIES (node masks 0x10001) then 142253650
 142203d90	FD3D12DefaultBufferAllocator::AllocDefaultResource	medium	finds pool matching heap type/flags/alignment, creates pool (142208010) if none, allocates (142203f00)
-142dfcf20	FD3D12DynamicRHI::CreateTexture(UnknownTexture)	low	default debug name "UnknownTexture"; leads to committed texture creation
 140e19cb0	RHICreateBuffer/FRWBuffer::Initialize	low	generic buffer init; called from Niagara AllocateGPU and from renderer code (142633fb0); earlier "Niagara module" guess was wrong
 140e47690	FNiagaraDataBuffer::AllocateGPU	medium	reads fx.NiagaraGPUDataBufferChunkSize; creates GPU buffers on render thread
 143597f60	FGPUSkinCache::AllocateBuffers	medium	"SkinCacheVertices"/"SkinCacheTangents"/"SkinCacheIntermediateTangents"
@@ -49,7 +48,6 @@
 141dc4040	ProcessLoadedPackagesFromGameThread	high	string "ProcessLoadedPackagesFromGameThread" (UE 4.26 AsyncLoading2 game-thread package finalisation)
 141db7dc0	(AsyncLoading2) game-thread package processing step	low	recursive; called from ProcessLoadedPackagesFromGameThread
 14389d220	URsStreamingManager::TryEndStreamingPause	high	logs "STREAMING PAUSE END"; reads rs.streaming.OnlyUpdateBlockingLevels
-1427c2a40	shadow depth target allocation (render target pool)	medium	R16_TYPELESS depth-stencil 32..2048^2, from InitDynamicShadows
 145a76db0	vtable:URsStreamingManager	high	212 slots; [80]=Tick 14389c060, [81]=143895710 (FFrameEndSync vtbl+0x288 update-while-waiting), [82]=TickHyperspaceLoad 14389f790
 1438b3450	FRsGameThreadTimeslicing::LoadProfile	medium	reads Budget.%s, EnableDynamicBudgeting, BaseFramerate, MaximumFrameBudget, *DynamicBudgetScalingFactor
 1438ba330	FRsGameThreadTimeslicing::WorldStreaming budget user	low	references L"WorldStreaming"
@@ -68,3 +66,11 @@
 1438adf20	FRsGameThreadTimeslicing::EndCategory	medium	accumulates elapsed time; fires over-budget event at 1.5x
 1438b8e90	FRsGameThreadTimeslicing::SetBudget	low	(timeslicer, category, ms) e.g. 6.0 ms for end-of-frame GC, WorldStreamingBudgetInLevelLoad while paused
 146a63420	GRsGameThreadTimeslicing	high	global timeslicer object (data)
+142e0ae20	FRenderTargetPool::TickPoolElements	high	reads r.RenderTargetPoolMin; ages free targets, frees those unused >2 frames while over the limit
+142dfcf20	FRenderTargetPool::FindFreeElement	medium	shadow code passes &GRenderTargetPool, desc, out, L"ShadowDepthAtlas"; calls 142dfd400 twice via helpers
+142dfd400	FRenderTargetPool::FindFreeElementInternal	high	hash scan of pool for a free matching target, else allocates and adds to +0x50 (KB)
+142def0c0	FPooledRenderTarget::FPooledRenderTarget	medium	ctor: copies desc to +0x90, owner pool at +0x88
+1427c2a40	FSceneRenderer::AllocateShadowDepthTargets(per-object/cached)	low	creates R16 shadow depth targets through the pool
+1427c3b50	FSceneRenderer::AllocateShadowAtlas	medium	packs projected shadows into L"ShadowDepthAtlas" targets
+1427c49a0	FSceneRenderer::AllocateShadowDepthTargets	medium	calls 1427c2a40 and 1427c3b50
+1464dded0	GRenderTargetPool	high	+0x20/+0x28 targets array, +0x50 AllocationLevelInKB

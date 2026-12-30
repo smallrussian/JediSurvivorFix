@@ -33,7 +33,7 @@ int HookId(const char* name) {
 int HookCount() { return kNumTargets; }
 
 // Reserve one RWX page block close to the image for all trampolines.
-static uint8_t* AllocNear(uintptr_t target, size_t size) {
+uint8_t* AllocNear(uintptr_t target, size_t size) {
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     const uintptr_t gran = si.dwAllocationGranularity;

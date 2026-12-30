@@ -521,7 +521,7 @@ static DWORD WINAPI SamplerMain(void*) {
         if (s_modsDirty) RefreshModules();
         uint64_t now = Qpc();
         if (now - lastDiscover > second / 2) { DiscoverRenderThreads(); lastDiscover = now; }
-        if (now - lastControl > second / 5) { ControlPoll(); lastControl = now; }
+        if (now - lastControl > second / 5) { ControlPoll(); RenderPoolPoll(CurrentFrame()); lastControl = now; }
         if (g_cfg.sampleIntervalUs)
             for (int i = 0; i < 3; ++i) SampleOne(i);
         ReportFrames();
