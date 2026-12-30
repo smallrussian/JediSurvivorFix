@@ -22,6 +22,19 @@ The buckets come from identified functions, some at medium confidence; remaining
   `FRHICommandListBase::WaitForDispatch` (2% normally). At those moments the RHI thread is in the kernel through the
   NVIDIA driver (~30%) or creating committed buffers (19%).
 
+## Submission (RHI) thread: 64-128 KB readback buffers
+| flight | 64-128 KB: count, total, worst | near slow frames | 16 MB upload pages: count, total | near slow frames |
+|---|---|---|---|---|
+| record | 73, 380 ms, 23.3 ms | 9 of 61 | 24, 103 ms | 1 |
+| 01_JSFix | 56, 261 ms, 17.4 ms | 9 of 49 | 16, 61 ms | 2 |
+| 02_JSFix | 0 | - | 11, 24 ms | 1 |
+| 01_Stock | 0 | - | 13, 67 ms | 6 of 73 |
+
+All are READBACK heap, made through 142253420. The readback pool's largest allocation is 64 KB (note 07), so these just miss
+it and each gets its own committed resource: the same fault as the upload/default buffers fixed in v0.4.
+Not known: what reads them back, or why only two of the four flights checked had them (02_Stock was not checked).
+The 16 MB upload pages rarely fall near a slow frame, so changing UploadPageSizeMB is no longer the next step (corrects note 14).
+
 ## Next
-1. Upload page size (`UploadPageSizeMB`, ours is 16): compare 8 MB; or allocate the pages before they are needed.
-2. Blueprint cost in slow frames: which scripts (needs the function name logged).
+1. Raise the readback pool's allocation limit from 64 KB to 256 KB.
+2. Name the scripts behind the Blueprint cost in slow frames.
