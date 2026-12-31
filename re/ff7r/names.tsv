@@ -1,0 +1,37 @@
+# va	name (ours or the UE name)	confidence	evidence
+1408b743c	FRenderTargetPool::TickPoolElements	high	reads r.RenderTargetPoolMin, evicts after >2 unused frames
+1408b5f80	FRenderTargetPool::FindFreeElement	high	searches hashes, creates texture on a miss
+143afca38	SetPoolSizesForResolution	high	sets r.RenderTargetPoolMin 1800/800, r.Shadow.WholeSceneShadowCacheMb 220/150
+1410bc030	ApplyFrameRateMode	high	sets loading, level and purge limits per frame rate mode
+141845f78	SetLoadingScreenLimits	medium	300/200/300 ms, saves and restores the normal limits
+141412318	UWorld::AddToWorld	high	reads the level streaming granularities
+140814410	ULevel::RouteActorInitialize	high	PostInitializeComponents message; three stages, batch size
+140811388	UWorld::RemoveFromWorld	high	unregisters components in batches
+1408118d4	AActor::RouteEndPlay	medium	one actor; reason 3 = removed from world
+1407bfba0	UWorld::UpdateLevelStreaming	medium	levels pending purge, GC request
+14109f2ac	UEngine::ConditionalCollectGarbage	high	GC timer, passes +0xe40 to the purge
+14109f5b0	IncrementalPurgeGarbage	high	(use time limit, limit)
+140bb87b0	TryCollectGarbage	medium	called when a full purge is asked for
+140cefc98	EndStreamingManager::Update	medium	per frame, player position against all volumes
+140cf08f4	StreamingVolume::ContainsWithMargin	high	box plus distance <= margin
+140cf1260	EndStreamingManager::UpdateGrids	medium	loads and unloads cells by position
+140dc5e00	EndStreamingManager::LoadVolume	medium	called when the player enters
+140dc69c8	EndStreamingManager::UnloadVolume	medium	called when the player is beyond the margin
+140e5c734	AEndStreamingVolume::BeginPlay	medium	registers with the manager, vtable slot 104
+140873400	RHI command list execute	high	translates commands; time slice when +0x209 is set
+1416afdc8	RHI time slice check	high	stores the resume point when over the limit
+140f4c7c0	FD3D12FastAllocatorPagePool::CleanupPages	high	reads d3d12.FastAllocator.MinPagesToRetain
+140c1f458	FD3D12DefaultBufferAllocator::AllocDefaultResource	medium	compares with +0x34 (64 KB)
+142236a30	Create default buffer allocator	high	"Default Buffer Multi Buddy Allocator", 8 MB, 0x10000
+140e6ae60	FD3D12Adapter::CreateCommittedResource	medium	path for buffers above the limit
+1408f8830	SegListAllocator::Allocate	high	size classes, 2*size > limit not pooled
+1408f93bc	SegList::CreateBackingHeap	high	CreateHeap, "SegListHeap"
+1408f8ea0	SegList::Deallocate	high	drops the block when all slots are free
+1408f9014	SegListAllocator::CleanUpAllocations	medium	end of frame, passes on what the GPU has finished with
+14171aadc	SegHeap destructor	medium	hands the ID3D12Heap to the deferred list
+1408f9f2c	Release deferred heaps in a task	medium	moves the list into a task
+1412eeea4	FD3D12DeferredDeletionQueue::ReleaseResources	high	reads D3D12.AsyncDeferredDeletion
+1446d1bd0	PhysicalHeapPool constructor	medium	pool MB / block MB slots
+14082e04c	PhysicalHeapPool map/unmap tiles	medium	UpdateTileMappings
+14449452c	DirectStorage IoDispatcher queues	high	DStorageGetFactory, two CreateQueue
+140ae915c	DirectStorage submit reads	high	EnqueueRequest, batches

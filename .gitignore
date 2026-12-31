@@ -4,3 +4,8 @@ __pycache__/
 build/
 bench-results/
 comparison.html
+
+# saved Ghidra projects (large) and FF7 Rebirth decompiled code: keep on disk, not in git
+ghidra-saved/
+re/ff7r/decomp/
+re/ff7r/config/
