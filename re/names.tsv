@@ -167,7 +167,11 @@
 141ec89b0	PerformReachabilityAnalysisOnObjects (parallel)	high	builds the collector, calls 141ecef00
 141ecef00	TFastReferenceCollector::CollectReferences (parallel)	high	N tasks to HP + N to NP helpers, then waits for all; platform hook call at 141ecef96
 141ecd9c0	FCollectorTaskQueue::AddTask	medium	queues a copy of a range of objects, wakes one waiting helper
-141dc3340	removes unreachable objects from the name tables (Rs)	medium	own Respawn step, about 1 ms per collection
+141dc3340	async loader: forget unreachable objects	medium	called in the collection; matches FAsyncLoadingThread2::NotifyUnreachableObjects (note 29)
 141ece2b0	FGCArrayPool::ClearWeakReferences	high	clears weak pointers to unreachable objects
 1438b8fb0	FLevelStreamingGCHelper::PrepareStreamedOutLevelsForGC (pre-GC listener)	medium	loops worlds, calls 1438961e0
 140a4ae40	empty function (here ModifyThreadAssignmentForUObjectReferenceCollector)	high	ret 0, shared by many callers
+141dbd3b0	async loader: sort unreachable objects into packages and exports	medium	one thread, reads every dead object (note 29)
+1438961e0	URsStreamingManager prepare unloaded levels for GC	high	clears the root flag, marks world and contents PendingKill, empties list +0xE8 (note 29)
+143a39500	mark world and its contents PendingKill	high	only caller 1438961e0 (note 29)
+141f50470	ForEachObjectWithOuter	high	(outer, callback, nested, flags, excluded internal flags)

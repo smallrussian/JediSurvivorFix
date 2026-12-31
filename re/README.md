@@ -19,7 +19,7 @@ Everything here is about one exact file: `JediSurvivor.exe`, sha256
 | graphics memory: allocator limits, buffer blocks, texture blocks | 07, 08, 17, 24 |
 | render target pool / shadow maps | 14 |
 | render thread and RHI thread | 05, 24, 26 |
-| garbage collection (why one takes 5-12 ms, helper threads; tools `tools/gc_phases.py`, `tools/gc_jobs.py`) | 18, 27 |
+| garbage collection (why one takes 5-12 ms, helper threads; tools `tools/gc_phases.py`, `tools/gc_jobs.py`) | 18, 27, 29 |
 | characters being spawned | 21, 28 |
 | game thread, object ticks | 15, 20 |
 | random event check, gameplay tag lists | 22 |

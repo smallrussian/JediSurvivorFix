@@ -54,11 +54,11 @@ Garbage collection 13, creating graphics memory 12, unclear 4. Game logic 22: en
 
 ## Where the differences between collections come from
 Marking is nearly constant (3.5-5.8 ms). The rest varies from 1.0 to 12.8 ms and makes the long ones (14-17 ms, at 21.8 s in all four flights
-and 75.8 s in one). Snapshots of 5 older long ones (>= 10 ms) against 45 short ones: names tables 2.2 / 0.6 ms (141dc3340), preparing
+and 75.8 s in one). Snapshots of 5 older long ones (>= 10 ms) against 45 short ones: the file loader forgetting dead objects 2.2 / 0.6 ms (141dc3340; first misread as "name tables", see note 29), preparing
 unloaded levels 1.9 / 0.4 ms (1438961e0). Both probably grow with how much was unloaded; five is a small number.
 
 46 slow frames of these four flights: collection 21, characters being spawned 9, creating graphics memory 4, one script 4, unclear 8.
 15 of the 21 are less than 2 ms over 16.7, so moving 2 ms out of the collection frame could be enough for them (best case).
 
 ## Next
-Can the preparing of unloaded levels run in earlier frames, a few levels at a time, and what in the name table step is slow?
+Can the preparing of unloaded levels run in earlier frames, a few levels at a time, and what in the loader step is slow? Answered in note 29.
