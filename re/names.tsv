@@ -158,3 +158,16 @@
 142212ad0	FD3D12DynamicRHI::RHIBlockUntilGPUIdle	high	all three queues, all adapters (note 26)
 14221dff0	FD3D12CommandListManager::WaitForCommandQueueFlush	high	(note 26)
 142d8fa20	FRHICommandListExecutor: run a command list	medium	loop over linked commands (note 26)
+141c047d0	FTaskGraphImplementation::FTaskGraphImplementation	high	creates NP, HP and BP helper threads, N of each; EThreadPriority 2 / 5 / 4
+141d63540	FWindowsPlatformMisc::NumberOfWorkerThreadsToSpawn	high	logical-2 (cores-1 without SMT), at most 26, -ThreadLimit=; 8 on 7950X3D and similar
+141d63140	FWindowsPlatformMisc::NumberOfCores	high	GetLogicalProcessorInformationEx, cached
+141ee2930	FRealtimeGC::PerformReachabilityAnalysis	high	marking: 141ec77a0 then 141ec89b0
+141ec77a0	FRealtimeGC::MarkObjectsAsUnreachable (parallel)	high	marks everything unreachable, collects roots; ParallelFor over 141ecc5a0
+141ecc5a0	MarkObjectsAsUnreachable ParallelFor body	high	one range of GUObjectArray
+141ec89b0	PerformReachabilityAnalysisOnObjects (parallel)	high	builds the collector, calls 141ecef00
+141ecef00	TFastReferenceCollector::CollectReferences (parallel)	high	N tasks to HP + N to NP helpers, then waits for all; platform hook call at 141ecef96
+141ecd9c0	FCollectorTaskQueue::AddTask	medium	queues a copy of a range of objects, wakes one waiting helper
+141dc3340	removes unreachable objects from the name tables (Rs)	medium	own Respawn step, about 1 ms per collection
+141ece2b0	FGCArrayPool::ClearWeakReferences	high	clears weak pointers to unreachable objects
+1438b8fb0	FLevelStreamingGCHelper::PrepareStreamedOutLevelsForGC (pre-GC listener)	medium	loops worlds, calls 1438961e0
+140a4ae40	empty function (here ModifyThreadAssignmentForUObjectReferenceCollector)	high	ret 0, shared by many callers

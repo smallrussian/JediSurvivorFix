@@ -1,4 +1,4 @@
-// 1438b8fb0  FUN_1438b8fb0  (Ghidra pseudocode; bodies from .pdata, no auto-analysis; types are guesses)
+// 1438b8fb0  FLevelStreamingGCHelper::PrepareStreamedOutLevelsForGC (pre-GC listener)  (Ghidra pseudocode; bodies from .pdata, no auto-analysis; types are guesses)
 
 /* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
 
