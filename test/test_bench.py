@@ -32,6 +32,10 @@ class Causes(unittest.TestCase):
         f = bench.parse(["T 1 20 1000000", "T 2 60 1020000", "D 1 R 10 45 CreateCommittedResource 1 |"])
         self.assertEqual(bench.explain(f, 1020, 60)[0], "resource")
 
+    def test_gc_wait_and_freed_blocks(self):
+        f = self.frames("W 2 4700.0 12.0 6.10 8.00 2", "F 2 R 1.0 2 16384 163840 2", "F 2 R 1.5 1 16384 0 2")
+        self.assertEqual((f[2]["gc_stall"], f[2]["gcs"], f[2]["blocks"]), (4700.0, 1, 2))
+
     def test_real_capture(self):
         # Older logs have no start time in T: rebuild it from the durations.
         t, lines = 0.0, []

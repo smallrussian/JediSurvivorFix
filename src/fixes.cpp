@@ -273,40 +273,52 @@ void RenderPoolPoll(uint64_t frame) {
 // a) While the game pauses the world to wait for a level, URsStreamingManager::Tick gives level work
 //    rs.streaming.WorldStreamingBudgetInLevelLoad = 500 ms per frame, so everything lands in one or two frames.
 //    The setter only ever raises the budget, so a small value cannot go below the normal one.
+// c) rs.Streaming.MinGarbageCollectPeriod = 5 s. Removing a level requests a garbage collection, and while one is
+//    pending no level step runs (UpdateStreamingInternal 0x14389F0D0) and no load starts (0x14389ECC0), so loading
+//    can stand still for seconds until the period is over (re/notes/18).
 // b) Removing a level shuts down 100 actors between two deadline checks: `and r12d, 100` at 0x14389DEE7.
 static constexpr uint32_t kPauseBudget = 0x650D358;     // float, ms
+static constexpr uint32_t kGcPeriod = 0x650D350;        // float, s
 static constexpr uint32_t kEndPlaySite = 0x389DEE7;
 static constexpr uint8_t kEndPlayStock = 100;
-static volatile LONG* s_pauseBudget = nullptr;          // the float's bits
 static uint8_t* s_endPlayImm = nullptr;
-static LONG s_pauseStock = 0, s_pauseWritten = 0;
 
 static LONG FloatBits(float f) { LONG v; memcpy(&v, &f, 4); return v; }
 static float BitsFloat(LONG v) { float f; memcpy(&f, &v, 4); return f; }
+
+// A float setting of the game that we only ever lower. 0 = the game's own value, also if the game changes it later.
+struct CappedFloat {
+    const char* name; const char* unit;
+    volatile LONG* at; LONG stock, written;              // the float's bits
+    void Init(uintptr_t p) { at = (volatile LONG*)p; stock = written = *at; }
+    void Poll(float cap) {
+        const LONG cur = *at;
+        if (cur != written) stock = cur;                 // the game set its own value: keep that as stock
+        const LONG want = cap > 0 && cap < BitsFloat(stock) ? FloatBits(cap) : stock;
+        written = want;
+        if (cur == want) return;
+        InterlockedExchange(at, want);
+        Logf("fix: %-20s %g -> %g %s\n", name, BitsFloat(cur), BitsFloat(want), unit);
+    }
+};
+static CappedFloat s_pauseBudget = {"PauseBudget", "ms"}, s_gcPeriod = {"GcMinPeriod", "s"};
 
 bool InitLoadLimits(uintptr_t exeBase) {
     static const uint8_t want[4] = {0x41, 0x83, 0xE4, kEndPlayStock};
     auto* site = (uint8_t*)(exeBase + kEndPlaySite);
     if (memcmp(site, want, sizeof want) != 0) { Logf("fix: level loading limits SKIPPED (bytes differ)\n"); return false; }
     s_endPlayImm = site + 3;
-    s_pauseBudget = (volatile LONG*)(exeBase + kPauseBudget);
-    s_pauseStock = s_pauseWritten = *s_pauseBudget;
+    s_pauseBudget.Init(exeBase + kPauseBudget);
+    s_gcPeriod.Init(exeBase + kGcPeriod);
     return true;
 }
 
-bool LoadLimitsReady() { return s_pauseBudget != nullptr; }
+bool LoadLimitsReady() { return s_endPlayImm != nullptr; }
 
 void LoadLimitsPoll() {
-    if (!s_pauseBudget) return;
-    const LONG cur = *s_pauseBudget;
-    if (cur != s_pauseWritten) s_pauseStock = cur;       // the game set its own value: keep that as stock
-    LONG want = s_pauseStock;
-    if (g_cfg.pauseBudgetMs && (float)g_cfg.pauseBudgetMs < BitsFloat(s_pauseStock)) want = FloatBits((float)g_cfg.pauseBudgetMs);
-    s_pauseWritten = want;
-    if (cur != want) {
-        InterlockedExchange(s_pauseBudget, want);
-        Logf("fix: PauseBudget          %.0f -> %.0f ms\n", BitsFloat(cur), BitsFloat(want));
-    }
+    if (!s_endPlayImm) return;
+    s_pauseBudget.Poll((float)g_cfg.pauseBudgetMs);
+    s_gcPeriod.Poll((float)g_cfg.gcMinPeriodMs / 1000.f);
     const uint8_t batch = g_cfg.endPlayBatch && g_cfg.endPlayBatch < kEndPlayStock ? (uint8_t)g_cfg.endPlayBatch : kEndPlayStock;
     const uint8_t was = *s_endPlayImm;
     if (was != batch) {                                  // one byte, so the game thread sees either the old or the new number

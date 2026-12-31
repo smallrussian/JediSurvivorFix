@@ -2,7 +2,7 @@
 14355b210	UGameEngine::Tick	high	"Negative delta time!" check; calls RsStreamingManager tick (vtbl+0x280) gated by respawn.StreamingManagerTickLocation
 141edfa10	CollectGarbageInternal	medium	reads gc.AllowParallelGC, gc.IncrementalBeginDestroyEnabled, gc.FlushStreamingOnGC
 141edf450	IncrementalPurgeGarbage	medium	reads gc.MultithreadedDestructionEnabled
-141ece5b0	UEngine::ConditionalCollectGarbage(Rs)	low	reads respawn.AdjustDeltaTimeAfterGC, gc.AllowParallelGC, gc.FlushStreamingOnGC
+141ece5b0	CollectGarbageInternal(KeepFlags, bFullPurge)(Rs)	high	the whole reachability pass (6-10 ms here); takes GC lock flag, calls 141ee2930; the hook is still named EngineConditionalGC
 141eed3e0	TryCollectGarbage(Rs wrapper?)	low	reads gc.NumRetriesBeforeForcingGC + gc.FlushStreamingOnGC; returns bool
 14389e410	URsStreamingManager::TryRunGC	medium	calls 141eed3e0; on success sets GC phase 2, else sets retry flag (+0x209)
 14389e450	URsStreamingManager::ForceRunGC	medium	CollectGarbageInternal(0,false) then GC phase 3
@@ -98,3 +98,7 @@
 14221db40	FD3D12MultiBuddyAllocator::TryAllocate	high	tries each block, else makes a new one
 14220fb70	FD3D12BuddyAllocator::Initialize	high	CreateHeap or committed buffer for the block
 142215760	D3D12 end of frame	medium	calls 142205ed0 with lag 2 for upload and default pools
+141eed260	TryCollectGarbage(KeepFlags, bFullPurge)	high	false if GC busy/async loading flag set; else CollectGarbageInternal
+14389cbe0	URsStreamingManager::TryCollectNow	high	vtable +0x360; false while GEngine+0xAB8 (s since last GC) < rs.Streaming.MinGarbageCollectPeriod and no streaming pause
+14389ecc0	FRsStreamingLevel state 1: start load	medium	does nothing while manager bGCRequested (+0x207) and no GC blockers (+0xD0), unless a streaming pause is active
+14388fe30	(level step sets bGCRequested)	low	manager+0x207 = 1

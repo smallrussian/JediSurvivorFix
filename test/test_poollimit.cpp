@@ -144,8 +144,13 @@ int main(int argc, char** argv) {
             check("site accepted", InitLoadLimits((uintptr_t)e) && LoadLimitsReady());
             LoadLimitsPoll();
             check("defaults: 6 ms, 10 actors", budget() == 6.f && batch(10));
-            g_cfg.pauseBudgetMs = g_cfg.endPlayBatch = 0;
+            auto period = [&] { float v; memcpy(&v, base + 0x650D350, 4); return v; };
+            check("GC period 5 s -> 1 s", period() == 1.f);
+            g_cfg.gcMinPeriodMs = 9000; LoadLimitsPoll();
+            check("GC period is never raised", period() == 5.f);
+            g_cfg.pauseBudgetMs = g_cfg.endPlayBatch = g_cfg.gcMinPeriodMs = 0;
             LoadLimitsPoll();
+            check("GC period 0 = stock", period() == 5.f);
             check("0 = stock again, while running", budget() == 500.f && batch(100));
             g_cfg = Config();
             LoadLimitsPoll(); setBudget(300.f); LoadLimitsPoll();

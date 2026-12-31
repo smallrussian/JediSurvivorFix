@@ -137,6 +137,7 @@ extern "C" uint64_t jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t ret) {
     uint32_t depth = --ts->depth;
     if (depth >= 64) return ret;
     uint64_t start = ts->enter[depth], end = Qpc();
+    if ((int)id == s_idTick) StreamFrameWork(end - start);
     if (IsStreamHook(id)) { StreamExit(id, regs, ts->scratch[depth], start, end); return ret; }
     EventData d;
     d.id = (uint16_t)id;
@@ -373,8 +374,12 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
     case EV_PAUSE:   // written when it ends: "U <last frame> <first frame> <start, ms relative to the last frame> <ms>"
         Logf("U %llu %llu %.3f %.3f\n", (unsigned long long)e.frame, d.a[0], st, dur);
         break;
-    case EV_BLOCK:   // empty buffer block destroyed: "B <frame> <thread> <ms> <heap type> <KB> <empty KB left in its pool> <lag>"
-        Logf("B %llu %s %.3f %llu %llu %llu %llu\n", (unsigned long long)e.frame, thr, st, d.a[0], d.a[1], d.a[2], d.a[3]);
+    case EV_BLOCK:   // empty buffer block destroyed: "F <frame> <thread> <ms> <heap type> <KB> <empty KB left in its pool> <lag>"
+        Logf("F %llu %s %.3f %llu %llu %llu %llu\n", (unsigned long long)e.frame, thr, st, d.a[0], d.a[1], d.a[2], d.a[3]);
+        break;
+    case EV_GC:   // "W <frame> <ms level loading waited for it> <ms of that spent waiting for a calm frame> <this frame's work, ms> <median> <held frames>"
+        Logf("W %llu %.1f %.1f %.2f %.2f %llu\n", (unsigned long long)e.frame, dur, d.a[0] * g_qpcToUs / 1000, d.a[1] * g_qpcToUs / 1000,
+             d.a[2] * g_qpcToUs / 1000, d.a[3]);
         break;
     case EV_NIAGARA:
         Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,

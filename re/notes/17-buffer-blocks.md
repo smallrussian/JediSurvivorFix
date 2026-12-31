@@ -35,7 +35,7 @@ the surplus goes from the end of the list. Works for the lag 0 call on the uploa
 (device tear-down) keeps the stock behaviour. A longer lag alone would let a whole burst expire together.
 - `KeepUploadMB=160` (system memory), `KeepBufferMB=64` per default / read-back pool (default pools: video memory).
   Both live, 0 = stock; the bench "Stock" mode sets both to 0.
-- Every destroyed block is logged: `B <frame> <thread> <ms> <heap type> <KB> <empty KB left in the pool> <lag>`.
+- Every destroyed block is logged: `F <frame> <thread> <ms> <heap type> <KB> <empty KB left in the pool> <lag>`.
   With the setting at 0 that gives the real number of destroy-and-remake pairs.
 
 Checks: `test_poollimit` runs the game's own loop 0x142205ED0 from the mapped exe on made-up blocks (its callees replaced).
@@ -43,4 +43,4 @@ Checks: `test_poollimit` runs the game's own loop 0x142205ED0 from the mapped ex
 Why it matters more than the table suggests: in `20261230-212039_v0.7.2-loading/01_JSFix` one block creation took
 75 ms on the render thread and made a 76 ms frame.
 
-Success: far fewer 16 MB `D` lines and `B` lines with it on, and no slow frame explained by one. Watch memory use.
+Success: far fewer 16 MB `D` lines and `F` lines with it on, and no slow frame explained by one. Watch memory use.

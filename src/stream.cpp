@@ -18,6 +18,7 @@
 //   MaxComponentBatch  clamps the component batch used by activation sub-state 4
 //                      (ULevel::IncrementalUpdateComponents) so one unit is smaller.
 #include "jsfix.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -39,6 +40,53 @@ static bool s_installed = false;
 // URsStreamingManager vtable slot 88: BeginStreamingPause (0x143895570). It is only ever called through this slot.
 static constexpr uint32_t kBeginPauseSlot = 0x5A76DB0 + 0x2C0, kBeginPauseFn = 0x3895570;
 static constexpr int kPauseKind = 3;
+
+// Slot 108 (0x14389CBE0): "collect garbage now if the minimum period is over". false = not now; the game then asks again
+// at the end of the next frame, as it does when the collector is busy. Until it is done, level loading stands still.
+static constexpr uint32_t kCollectSlot = 0x5A76DB0 + 0x360, kCollectFn = 0x389CBE0;
+static constexpr int kCollectKind = 4;
+static const uint8_t* const* s_engine = nullptr;     // GEngine; +0xAB8 = seconds since the last collection
+static const float* s_gcPeriod = nullptr;            // rs.Streaming.MinGarbageCollectPeriod
+static const uint8_t* s_pauseFlag = nullptr;         // streaming pause active: the period does not apply
+static constexpr int kWorkRing = 64;
+static uint64_t s_work[kWorkRing];                   // work of the last frames, qpc ticks (game thread only)
+static uint32_t s_workNum = 0;
+static struct { uint64_t firstAsk, held, heldFrames, lastFrame; } s_gc;
+
+void StreamFrameWork(uint64_t ticks) { s_work[s_workNum++ % kWorkRing] = ticks; }
+
+// true = not in this frame
+static bool HoldCollection(const uint8_t* mgr) {
+    if (*(const int32_t*)(mgr + 0x1F8) != 1) return false;           // only the end-of-frame request (GC phase 1)
+    const uint64_t frame = CurrentFrame(), now = Qpc();
+    if (!s_gc.firstAsk || s_gc.lastFrame + 1 < frame) s_gc = {now, 0, 0, frame};   // a new request
+    s_gc.lastFrame = frame;
+    const uint8_t* engine = *s_engine;
+    if (!*s_pauseFlag && engine && *s_gcPeriod > *(const float*)(engine + 0xAB8)) return false;   // too early: the game says no itself
+    uint64_t work = 0, median = 0;
+    if (s_workNum >= kWorkRing) {
+        uint64_t sorted[kWorkRing];
+        memcpy(sorted, s_work, sizeof sorted);
+        std::nth_element(sorted, sorted + kWorkRing / 2, sorted + kWorkRing);
+        median = sorted[kWorkRing / 2];
+        work = s_work[(s_workNum - 1) % kWorkRing];
+    }
+    if (!s_gc.held) s_gc.held = now;
+    if (g_cfg.gcCalmWaitMs && !*s_pauseFlag && !mgr[0x202] && work > median &&
+        (double)(now - s_gc.held) * g_qpcToUs < g_cfg.gcCalmWaitMs * 1000.0) {
+        ++s_gc.heldFrames;
+        return true;
+    }
+    EventData d;
+    d.type = EV_GC;
+    d.start = s_gc.firstAsk;
+    d.end = now;
+    d.a[0] = now - s_gc.held; d.a[1] = work; d.a[2] = median; d.a[3] = s_gc.heldFrames;
+    EmitEvent(d);
+    s_gc.firstAsk = 0;
+    return false;
+}
+
 static struct { uint8_t* manager; void* vtable; uint64_t start, frame; } s_pause;   // game thread only
 
 // FPlatformTime::Seconds() as the game computes it (0x1438798D0)
@@ -101,17 +149,23 @@ void InstallStreamTableHooks() {
             ++id; ++n;
         }
     }
-    void** slot = (void**)(g_exeBase + kBeginPauseSlot);
-    DWORD old;
-    if (id < kMaxWrappers && *slot == (void*)(g_exeBase + kBeginPauseFn) && VirtualProtect(slot, 8, PAGE_READWRITE, &old)) {
+    s_engine = (const uint8_t* const*)(g_exeBase + 0x6A6B6C8);
+    s_gcPeriod = (const float*)(g_exeBase + 0x650D350);
+    s_pauseFlag = (const uint8_t*)(g_exeBase + 0x6A62E1C);
+    auto wrapSlot = [&](uint32_t slotRva, uint32_t fn, int kind, const char* name) {
+        void** slot = (void**)(g_exeBase + slotRva);
+        DWORD old;
+        if (id >= kMaxWrappers || *slot != (void*)(g_exeBase + fn) || !VirtualProtect(slot, 8, PAGE_READWRITE, &old)) return false;
         jsfix_trampolines[id] = *slot;
-        s_hooks[id] = {(int8_t)kPauseKind, 0};
-        lstrcpyA(s_names[id], "BeginPause");
+        s_hooks[id] = {(int8_t)kind, 0};
+        lstrcpynA(s_names[id], name, sizeof s_names[id]);
         *slot = jsfix_wrappers[id];
         VirtualProtect(slot, 8, old, &old);
-    } else {
-        Logf("stream: streaming pauses will not be logged\n");
-    }
+        ++id;
+        return true;
+    };
+    if (!wrapSlot(kBeginPauseSlot, kBeginPauseFn, kPauseKind, "BeginPause")) Logf("stream: streaming pauses will not be logged\n");
+    if (!wrapSlot(kCollectSlot, kCollectFn, kCollectKind, "Collect")) Logf("stream: garbage collections will not be held for a calm frame\n");
     Logf("stream: %d state handlers wrapped (enforce_deadline=%d max_defer_frames=%u max_component_batch=%u state_min_us=%u)\n",
          n, g_cfg.enforceDeadline, g_cfg.maxDeferFrames, g_cfg.maxComponentBatch, g_cfg.stateMinUs);
 }
@@ -126,6 +180,7 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
     scratch[0] = 0; scratch[1] = 0; scratch[2] = 0;
     if (h.kind == 0) return false;
     if (h.kind == kPauseKind) { scratch[2] = r->rcx; scratch[3] = ((uint8_t*)r->rcx)[0x202]; return false; }
+    if (h.kind == kCollectKind) return HoldCollection((const uint8_t*)r->rcx);
     double deadline;
     memcpy(&deadline, r->xmm[1], sizeof deadline);
     uint8_t* level = LevelOf(r);
@@ -161,6 +216,7 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
 }
 
 void StreamExit(uint32_t id, HookRegs*, uint64_t* scratch, uint64_t start, uint64_t end) {
+    if (s_hooks[id].kind == kCollectKind) return;                 // the collection itself is timed by its own hook
     if (s_hooks[id].kind == kPauseKind) {
         auto* mgr = (uint8_t*)scratch[2];
         if (!scratch[3] && mgr[0x202] && !s_pause.manager) s_pause = {mgr, *(void**)mgr, start, CurrentFrame()};
@@ -201,6 +257,9 @@ void StreamPauseTick() {
 }
 
 #ifdef JSFIX_TEST
+void StreamTestGc(const uint8_t* const* engine, const float* period, const uint8_t* pauseFlag) {
+    s_engine = engine; s_gcPeriod = period; s_pauseFlag = pauseFlag;
+}
 void StreamTestInit(double* spc, double* start, double bias, uint32_t id, int kind, int index) {
     s_secPerCycle = spc; s_startTime = start; s_bias = bias;
     s_hooks[id] = {(int8_t)kind, (int8_t)index};

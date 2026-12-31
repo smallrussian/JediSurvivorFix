@@ -26,6 +26,8 @@ static const Live kLive[] = {
     {"EnforceDeadline",   &Config::enforceDeadline, nullptr, 1, true},
     {"MaxDeferFrames",    nullptr, &Config::maxDeferFrames, 1000, true},
     {"MaxComponentBatch", nullptr, &Config::maxComponentBatch, 10000, true},
+    {"GcMinPeriodMs",     nullptr, &Config::gcMinPeriodMs, 60000, false, false, true},
+    {"GcCalmWaitMs",      nullptr, &Config::gcCalmWaitMs, 2000, true},
     {"PauseBudgetMs",     nullptr, &Config::pauseBudgetMs, 500, false, false, true},
     {"EndPlayBatch",      nullptr, &Config::endPlayBatch, 100, false, false, true},
     {"RenderTargetPoolMB", nullptr, &Config::renderTargetPoolMB, 4000, false, true},
@@ -95,9 +97,9 @@ void ControlPoll() {
     if (!error[0]) {
         Apply(release ? s_ini : c);
         s_active = !release;
-        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u end_play_batch=%u render_pool_mb=%u keep_upload_mb=%u keep_buffer_mb=%u sample_us=%u threshold_ms=%u%s\n",
+        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u gc_min_period_ms=%u gc_calm_wait_ms=%u end_play_batch=%u render_pool_mb=%u keep_upload_mb=%u keep_buffer_mb=%u sample_us=%u threshold_ms=%u%s\n",
              (unsigned long long)CurrentFrame(), id, g_cfg.enforceDeadline, g_cfg.maxDeferFrames, g_cfg.maxComponentBatch,
-             g_cfg.pauseBudgetMs, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB, g_cfg.keepUploadMB, g_cfg.keepBufferMB,
+             g_cfg.pauseBudgetMs, g_cfg.gcMinPeriodMs, g_cfg.gcCalmWaitMs, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB, g_cfg.keepUploadMB, g_cfg.keepBufferMB,
              g_cfg.sampleIntervalUs, g_cfg.hitchThresholdMs, release ? " released" : "");
     }
     LogFlush();

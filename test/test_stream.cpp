@@ -16,6 +16,7 @@ static EventData last;
 void EmitEvent(const EventData& e) { ++events; last = e; }
 void Logf(const char* fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 bool BuildMatches() { return false; }
+void StreamTestGc(const uint8_t* const* engine, const float* period, const uint8_t* pauseFlag);
 void StreamTestInit(double* spc, double* start, double bias, uint32_t id, int kind, int index);
 }  // namespace jsfix
 extern "C" void* jsfix_trampolines[64] = {};
@@ -103,6 +104,33 @@ int main() {
     StreamEnter(23, &p, sc); gone[0x202] = 1; StreamExit(23, &p, sc, 9, 10);
     VirtualFree(gone, 0, MEM_RELEASE); StreamPauseTick();
     check("manager destroyed while paused: ends, no crash", events == 2);
+    // garbage collection held for a calm frame: manager+0x1F8 GC phase, engine+0xAB8 seconds since the last one
+    StreamTestInit(&spc, &startTime, 0.0, 24, 4, 0);
+    static uint8_t engine[0xAC0]; const uint8_t* eng = engine; float period = 5.f; uint8_t flag = 0;
+    StreamTestGc(&eng, &period, &flag);
+    auto since = [&](float v) { memcpy(engine + 0xAB8, &v, 4); };
+    auto phase = [&](int v) { memcpy(manager + 0x1F8, &v, 4); };
+    HookRegs g{}; g.rcx = (uint64_t)manager;
+    const uint64_t ms = (uint64_t)f.QuadPart / 1000; g_qpcToUs = 1e6 / (double)f.QuadPart;
+    auto ask = [&](uint64_t workMs) { ++frame; StreamFrameWork(workMs * ms); return StreamEnter(24, &g, sc); };
+    g_cfg.gcCalmWaitMs = 50; events = 0; frame = 1000; phase(1); since(9.f);
+    check("GC: too few frames seen, not held", !ask(30) && events == 1);
+    for (int i = 0; i < 64; ++i) StreamFrameWork((5 + i % 8) * ms);          // 5..12 ms, median 9
+    frame += 10; events = 0; since(1.f);
+    bool early = false; for (int i = 0; i < 3; ++i) { early |= ask(30); Sleep(10); }
+    check("GC: before the minimum period the game decides", !early && events == 0);
+    since(5.5f);
+    check("GC: busy frame, held", ask(20) && ask(15) && events == 0);
+    check("GC: calm frame, runs", !ask(6) && events == 1 && last.type == EV_GC && last.a[3] == 2);
+    check("GC: logs the wait since the first request", (last.end - last.start) >= 25 * ms && last.a[0] < 25 * ms && last.a[1] == 6 * ms);
+    frame += 10; events = 0;
+    bool h1 = ask(20); Sleep(70);
+    check("GC: always busy, runs after GcCalmWaitMs", h1 && !ask(20) && events == 1);
+    frame += 10;
+    manager[0x202] = 1; check("GC: never held during a streaming pause", !ask(20)); manager[0x202] = 0;
+    frame += 10; flag = 1; check("GC: never held while the pause flag is set", !ask(20)); flag = 0;
+    frame += 10; phase(0); check("GC: direct requests are never held", !ask(20)); phase(1);
+    frame += 10; g_cfg.gcCalmWaitMs = 0; events = 0; check("GC: GcCalmWaitMs=0 never holds, still logs", !ask(20) && events == 1);
     printf(fails ? "FAILED\n" : "ALL PASSED\n");
     return fails;
 }

@@ -26,6 +26,14 @@ int main(int argc, char** argv) {
         printf("BeginPause slot -> %s %s\n", id >= 0 ? jsfix::HookName(id) : "(unchanged)", ok ? "OK" : "FAIL");
         fails += !ok;
     }
+    {
+        auto* collect = (uint64_t*)(jsfix::g_exeBase + 0x5A77110);
+        int id = -1;
+        for (int i = 16; i < 64; ++i) if (jsfix_wrappers[i] == *(void**)collect) id = i;
+        bool ok = id >= 0 && (uint64_t)jsfix_trampolines[id] == 0x389CBE0 + jsfix::g_exeBase;
+        printf("Collect slot -> %s %s\n", id >= 0 ? jsfix::HookName(id) : "(unchanged)", ok ? "OK" : "FAIL");
+        fails += !ok;
+    }
     for (auto& e : fill) {
         void* now = *(void**)(jsfix::g_exeBase + e.rva);
         int id = -1;
