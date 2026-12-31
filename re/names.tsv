@@ -142,3 +142,6 @@
 142209c30	FD3D12 texture pool: free slot	high	queued with the frame fence (note 24)
 142206110	FD3D12 texture pool CleanUpAllocations	high	end of frame, passes on finished batches (note 24)
 1421f8810	FD3D12 texture pool: return slots	high	destroys a block as soon as it is empty (note 24)
+142258130	FD3D12 texture upload (UpdateTexture2D-like)	medium	copies rows to upload memory; led to 142209c30 (note 24)
+142204bb0	FD3D12 online descriptor heap roll-over	low	not part of the texture pool (note 24)
+142203920	FD3D12 texture pool block destructor	high	vtable 1453c6710 (note 24)

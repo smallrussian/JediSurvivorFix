@@ -1,0 +1,247 @@
+// 1421ffd20  FD3D12Device::FD3D12Device  (Ghidra pseudocode; bodies from .pdata, no auto-analysis; types are guesses)
+
+void FD3D12Device__FD3D12Device(undefined8 *param_1,undefined4 param_2,undefined8 param_3)
+
+{
+  undefined4 uVar1;
+  undefined4 uVar2;
+  undefined4 uVar3;
+  undefined8 *puVar4;
+  undefined8 *puVar5;
+  longlong *plVar6;
+  undefined8 *puVar7;
+  undefined8 uVar8;
+  undefined1 auStack_78 [32];
+  undefined4 local_58;
+  undefined8 *local_48;
+  int local_40;
+  undefined8 local_38;
+  undefined8 uStack_30;
+  ulonglong local_20;
+  
+  local_20 = DAT_14675c458 ^ (ulonglong)auStack_78;
+  *(undefined4 *)(param_1 + 2) = param_2;
+  *(undefined4 *)((longlong)param_1 + 0x14) = param_2;
+  puVar7 = (undefined8 *)0x0;
+  *(undefined4 *)(param_1 + 3) = 0;
+  param_1[4] = param_3;
+  *param_1 = &PTR_FUN_1453c7198;
+  param_1[5] = 0;
+  param_1[6] = 0;
+  param_1[7] = 0;
+  param_1[8] = 0;
+  param_1[9] = 0;
+  param_1[10] = 0;
+  param_1[0xc] = param_1;
+  param_1[0xd] = 0;
+  param_1[0xe] = 0;
+  puVar4 = (undefined8 *)FUN_141aeba70(0x10);
+  puVar5 = puVar7;
+  if (puVar4 != (undefined8 *)0x0) {
+    *puVar4 = 0;
+    puVar5 = puVar4;
+  }
+  param_1[0x11] = puVar5;
+  param_1[0x10] = puVar5;
+  InitializeCriticalSection(param_1 + 0x12);
+  SetCriticalSectionSpinCount(param_1 + 0x12,4000);
+  *(undefined4 *)(param_1 + 0x17) = 3;
+  FUN_1422007d0(param_1 + 0x18,param_2,2,0x100);
+  FUN_1422007d0(param_1 + 0x28,param_2,3,0x100);
+  FUN_1422007d0(param_1 + 0x38,param_2,0,0x400);
+  FUN_1422007d0(param_1 + 0x48,param_2,0,0x400);
+  FUN_1422007d0(param_1 + 0x58,param_2,1);
+  param_1[0x69] = param_1;
+  *(undefined4 *)(param_1 + 0x6a) = param_2;
+  *(undefined4 *)((longlong)param_1 + 0x354) = param_2;
+  param_1[0x6b] = 0;
+  param_1[0x70] = 0;
+  param_1[0x71] = 0;
+  param_1[0x72] = 0;
+  param_1[0x68] = &PTR_FUN_1453c6658;
+  *(undefined1 *)(param_1 + 0x6e) = 0;
+  *(undefined8 *)((longlong)param_1 + 0x374) = 0;
+  param_1[0x73] = 0;
+  param_1[0x74] = 0;
+  param_1[0x77] = 0;
+  *(undefined4 *)(param_1 + 0x78) = 0;
+  *(undefined4 *)((longlong)param_1 + 0x3c4) = 0x80;
+  *(undefined4 *)(param_1 + 0x79) = 0xffffffff;
+  *(undefined4 *)((longlong)param_1 + 0x3cc) = 0;
+  param_1[0x7b] = 0;
+  *(undefined4 *)(param_1 + 0x7c) = 0;
+  local_38 = (code *)0x0;
+  uStack_30 = 0;
+  *(undefined1 *)(param_1 + 0x7d) = 0;
+  InitializeCriticalSection(param_1 + 0x7e);
+  SetCriticalSectionSpinCount(param_1 + 0x7e,4000);
+  param_1[0x84] = param_1;
+  *(undefined4 *)(param_1 + 0x85) = param_2;
+  *(undefined4 *)((longlong)param_1 + 0x42c) = param_2;
+  *(undefined4 *)(param_1 + 0x86) = 0;
+  *(undefined8 *)((longlong)param_1 + 0x434) = 4;
+  param_1[0x88] = 0;
+  *(undefined4 *)(param_1 + 0x89) = 0;
+  puVar5 = (undefined8 *)FUN_141aeba70(0x10);
+  if (puVar5 != (undefined8 *)0x0) {
+    *puVar5 = 0;
+    puVar7 = puVar5;
+  }
+  param_1[0x8d] = puVar7;
+  param_1[0x8c] = puVar7;
+  param_1[0x8e] = 0;
+  param_1[0x8f] = 0;
+  InitializeCriticalSection(param_1 + 0x90);
+  SetCriticalSectionSpinCount(param_1 + 0x90,4000);
+  local_58 = 4;
+  FUN_142221f10(param_1 + 0x96,param_1,0,0x10000);
+  local_58 = 0x14;
+  FUN_142221f10(param_1 + 0xb3,param_1,2,0x2000);
+  param_1[0xd0] = param_1;
+  *(undefined4 *)(param_1 + 0xd1) = *(undefined4 *)(param_1 + 2);
+  *(undefined4 *)((longlong)param_1 + 0x68c) = 1;
+  param_1[0xd2] = 0;
+  param_1[0xd3] = 0;
+  param_1[0xd4] = 0;
+  param_1[0xd5] = 0;
+  param_1[0xd6] = 0;
+  param_1[0xd7] = 0;
+  InitializeCriticalSection(param_1 + 0xd8);
+  SetCriticalSectionSpinCount(param_1 + 0xd8,4000);
+  param_1[0xdd] = 0;
+  param_1[0xde] = 0;
+  param_1[0xdf] = 0;
+  param_1[0xe0] = 0;
+  param_1[0xe3] = 0;
+  *(undefined4 *)(param_1 + 0xe4) = 0;
+  *(undefined4 *)((longlong)param_1 + 0x724) = 0x80;
+  *(undefined4 *)(param_1 + 0xe5) = 0xffffffff;
+  *(undefined4 *)((longlong)param_1 + 0x72c) = 0;
+  param_1[0xe7] = 0;
+  *(undefined4 *)(param_1 + 0xe8) = 0;
+  *(undefined4 *)(param_1 + 0xe9) = 0;
+  param_1[0xf1] = param_1;
+  *(undefined4 *)(param_1 + 0xf2) = *(undefined4 *)(param_1 + 2);
+  *(undefined4 *)((longlong)param_1 + 0x794) = 1;
+  param_1[0xf3] = param_1;
+  *(undefined4 *)(param_1 + 0xf4) = *(undefined4 *)(param_1 + 2);
+  *(undefined4 *)((longlong)param_1 + 0x7a4) = 1;
+  *(undefined4 *)(param_1 + 0xf5) = 0x400000;
+  local_38 = (code *)0x2;
+  uStack_30 = (ulonglong)*(uint *)(param_1 + 2) << 0x20;
+  *(undefined4 *)((longlong)param_1 + 0x7ac) = 2;
+  *(undefined4 *)(param_1 + 0xf6) = 0;
+  *(undefined4 *)((longlong)param_1 + 0x7b4) = 0;
+  *(uint *)(param_1 + 0xf7) = *(uint *)(param_1 + 2);
+  *(undefined4 *)((longlong)param_1 + 0x7bc) = 1;
+  param_1[0xf8] = 0;
+  param_1[0xf9] = 0;
+  param_1[0xfa] = 0;
+  InitializeCriticalSection(param_1 + 0xfb);
+  SetCriticalSectionSpinCount(param_1 + 0xfb,4000);
+  param_1[0x100] = param_1;
+  *(undefined4 *)(param_1 + 0x101) = *(undefined4 *)(param_1 + 2);
+  *(undefined4 *)((longlong)param_1 + 0x80c) = 1;
+  uVar3 = DAT_1464cb0fc;
+  uVar2 = DAT_1464cb0f8;
+  uVar1 = DAT_1464cb0f4;
+  param_1[0x102] = param_1;
+  *(undefined4 *)(param_1 + 0x103) = *(undefined4 *)(param_1 + 2);
+  *(undefined4 *)((longlong)param_1 + 0x81c) = 1;
+  param_1[0x104] = 0;
+  param_1[0x105] = 0;
+  param_1[0x108] = 0;
+  *(undefined4 *)(param_1 + 0x109) = 0;
+  *(undefined4 *)((longlong)param_1 + 0x84c) = 0x80;
+  *(undefined4 *)(param_1 + 0x10a) = 0xffffffff;
+  *(undefined4 *)((longlong)param_1 + 0x854) = 0;
+  param_1[0x10c] = 0;
+  *(undefined4 *)(param_1 + 0x10d) = 0;
+  param_1[0x10e] = 0;
+  param_1[0x10f] = 0;
+  param_1[0x110] = 0;
+  param_1[0x111] = 0;
+  InitializeSRWLock(param_1 + 0x112);
+  InitializeCriticalSection(param_1 + 0x113);
+  SetCriticalSectionSpinCount(param_1 + 0x113,4000);
+  *(undefined4 *)(param_1 + 0x118) = 1;
+  *(undefined4 *)((longlong)param_1 + 0x8c4) = 0x44;
+  *(undefined4 *)(param_1 + 0x119) = uVar1;
+  *(undefined4 *)((longlong)param_1 + 0x8cc) = uVar2;
+  *(undefined4 *)(param_1 + 0x11a) = uVar3;
+  FUN_1422009f0(param_1 + 0x11b);
+  param_1[0x157] = 0;
+  param_1[0x15a] = &PTR_FUN_1453c7178;
+  param_1[0x158] = 0;
+  param_1[0x159] = 0;
+  *(undefined4 *)(param_1 + 0x15b) = 0;
+  *(undefined2 *)((longlong)param_1 + 0xadc) = 0;
+  *(undefined4 *)(param_1 + 0x15c) = 0;
+  *(undefined4 *)((longlong)param_1 + 0xae4) = 0xffffffff;
+  param_1[0x15d] = 0;
+  param_1[0x15e] = 0;
+  *(undefined4 *)(param_1 + 0x15f) = 0;
+  param_1[0x160] = param_1;
+  param_1[0x161] = 0;
+  param_1[0x162] = 0;
+  param_1[0x163] = 0;
+  param_1[0x164] = 0;
+  InitializeCriticalSection(param_1 + 0x165);
+  SetCriticalSectionSpinCount(param_1 + 0x165,4000);
+  FUN_142221a90(param_1 + 0x16a,param_1,8);
+  param_1[0x174] = 0;
+  param_1[0x175] = 0;
+  param_1[0x176] = 0;
+  param_1[0x177] = 0;
+  param_1[0x178] = 0;
+  param_1[0x179] = 0;
+  InitializeSRWLock(param_1 + 0x17a);
+  param_1[0x17b] = 0;
+  param_1[0x17c] = 0;
+  param_1[0x17f] = 0;
+  *(undefined4 *)(param_1 + 0x180) = 0;
+  *(undefined4 *)((longlong)param_1 + 0xc04) = 0x80;
+  *(undefined4 *)(param_1 + 0x181) = 0xffffffff;
+  *(undefined4 *)((longlong)param_1 + 0xc0c) = 0;
+  param_1[0x183] = 0;
+  *(undefined4 *)(param_1 + 0x184) = 0;
+  FUN_14226e070(param_1);
+  if (DAT_1468700b0 == (longlong *)0x0) {
+    IConsoleManager__SetupSingleton();
+  }
+  plVar6 = (longlong *)(**(code **)(*DAT_1468700b0 + 0xb0))(DAT_1468700b0,L"r.MaxAnisotropy",1);
+  uStack_30 = uStack_30 & 0xffffffff00000000;
+  local_38 = FUN_142259a90;
+  plVar6 = (longlong *)(**(code **)(*plVar6 + 0x28))(plVar6);
+  local_48 = (undefined8 *)0x0;
+  puVar7 = (undefined8 *)FUN_141c60f60(0,0x30);
+  local_40 = 3;
+  local_48 = puVar7;
+  if (puVar7 != (undefined8 *)0x0) {
+    *puVar7 = &PTR_FUN_144d28238;
+    uVar8 = FUN_141c1ad70();
+    puVar7[2] = uVar8;
+    *puVar7 = &PTR_FUN_144dd3958;
+    *(undefined4 *)(puVar7 + 4) = (undefined4)local_38;
+    *(undefined4 *)((longlong)puVar7 + 0x24) = local_38._4_4_;
+    *(undefined4 *)(puVar7 + 5) = (undefined4)uStack_30;
+    *(undefined4 *)((longlong)puVar7 + 0x2c) = uStack_30._4_4_;
+    puVar7[3] = param_1;
+  }
+  (**(code **)(*plVar6 + 0xa8))(plVar6,&local_48);
+  if (local_40 != 0) {
+    if (local_48 == (undefined8 *)0x0) goto LAB_14220047f;
+    (**(code **)*local_48)(local_48,0);
+    if (local_48 != (undefined8 *)0x0) {
+      local_48 = (undefined8 *)FUN_141c60f60(local_48,0,0);
+    }
+    local_40 = 0;
+  }
+  if (local_48 != (undefined8 *)0x0) {
+    FUN_141c537c0(local_48);
+  }
+LAB_14220047f:
+  FUN_144ba54c0(local_20 ^ (ulonglong)auStack_78);
+  return;
+}
+

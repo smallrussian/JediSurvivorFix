@@ -8,6 +8,7 @@ of traversal stutter and game-thread CPU load, not paper over them with ini twea
 - `re/notes/` — findings, in order (start with `01-triage.md`)
 - `re/cvarmap.tsv` — every console variable → registration site, type slot, storage address
 - `re/names.tsv` — identified functions (address, name, confidence, evidence)
+- `re/README.md` — where to look: topics, translated code, how to translate more
 - `re/config/` — config files extracted from the game's pak (reference only; game-owned, do not redistribute)
 - `tools/` — Python analysis tools (`jsre.py` core, `cvarmap.py`, `pakls.py`, `gen_hooks.py`, `analyze_hitches.py`)
 - `bench/` — SurvivorBench (submodule): records and replays the benchmark route
