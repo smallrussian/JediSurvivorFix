@@ -12,8 +12,8 @@ additions by Square Enix, and how it decides when to load.
 ## Problem by problem
 | Jedi problem | Rebirth | better there? |
 |---|---|---|
-| Render target pool limit 400 MB, 754-1133 MB in use: shadow maps thrown away and remade (note on `TickPoolElements`) | Same pool code (1408b743c, > 2 frames unused). But 143afca38 sets the limit by resolution: **1800 MB from 1440 lines, else 800**; shadow cache 220 / 150 MB [C] | **yes** |
-| Garbage collection forced after a level is unloaded | `s.ForceGCAfterLevelStreamedOut` and `s.ContinuouslyIncrementalGCWhileLevelsPendingPurge` are **0; built-in 1 in Jedi** [C]. The purge gets a budget (engine+0xe40 -> 14109f5b0): 1 ms, 2 ms in 30 fps mode [C] | **yes** |
+| Render target pool limit 400 MB, 754-1133 MB in use: shadow maps thrown away and remade (note 14) | Same pool code (1408b743c, > 2 frames unused). But 143afca38 sets the limit by resolution: **1800 MB from 1440 lines, else 800**; shadow cache 220 / 150 MB [C] | **yes** |
+| Garbage collection forced after a level is unloaded | `s.ForceGCAfterLevelStreamedOut` and `s.ContinuouslyIncrementalGCWhileLevelsPendingPurge` are 0; built-in 1 in Jedi, **but not read there** (see ideas). Jedi's own manager asks for the collection [C]. The purge gets a budget (engine+0xe40 -> 14109f5b0): 1 ms, 2 ms in 30 fps mode [C] | **yes** |
 | Streaming budget, one step per level however late it is | Loading and level limits 2.5 ms each (5 ms in 30 fps mode), 1410bc030 [C]. One level at a time in AddToWorld (141412318), clock checked after each batch. The limits themselves are not lower than Jedi's 1.8 ms | **yes**, for the clock checks |
 | Actor start-up in one piece | Split into batches of 10 (`s.LevelStreamingRouteActorInitializationGranularity`, 140814410; not in Jedi) [C] | **yes** |
 | EndPlay of a leaving level | All actors in one loop (in 140811388, per actor 1408118d4), no clock check inside it [C] | no |
@@ -37,10 +37,14 @@ additions by Square Enix, and how it decides when to load.
 `gc.MultithreadedDestructionEnabled` built-in 0 (Jedi's BaseEngine.ini sets it to True). `r.MeshStreaming=1` is in both games' config.
 `in_jedi` in `re/ff7r/cvars.tsv` now comes from the strings in Jedi's exe, not from `re/cvarmap.tsv`, which misses settings.
 
-## Ideas for Jedi (not built, not tested), best first
-1. **The two GC settings to 0.** They exist in Jedi, so it is a settings test. Risk: more memory in use, because
-   `AlwaysUnloadBeforeLoading` counts on the collection. Watch RAM/VRAM and the purge time (~105 ms extra in slow frames, note 24).
-2. **Render target pool 1800 MB** at 1440 lines and up. JSFix's 1200 is already above the 1133 MB measured, so a gain is only likely in heavier scenes.
+## Ideas for Jedi (not built, not tested)
+Ranking and effort: `FF7-REBIRTH-REPORT.md`.
+1. **Spread the deleting after a collection over frames** (Rebirth: 1 ms per frame). Jedi: 6-10 ms, 12-13 per flight (note 18). Needs a hook;
+   loading waits until the collection is done.
+   *Dropped: the two GC settings to 0.* Jedi registers them (14097dc50, 14097da90) but no reader was found (rip-relative scan; control: it finds
+   143891bd0 for the registration granularity next to them). Jedi's manager asks for the collection itself (+0x207, 14388fe30).
+2. **Render target pool 1800 MB** at 1440 lines and up. With JSFix the pool is full at its 1200 MB (1193-1199) and ~100
+   textures per flight are still made, 0.33 s (note 14): that is the most there is to gain. VRAM was already at ~14 of 16 GB.
 3. **Keep empty texture blocks** (note 24). Rebirth does not do this; the reason remains our own recording. Its background release is a
    second option, but it helps only if destroying is slow. Our measurements are of creating.
 4. **Actor start-up in batches with a clock check**. Needs a hook in Jedi's AddToWorld; order of start-up must stay the same.
