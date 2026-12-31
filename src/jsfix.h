@@ -44,6 +44,7 @@ struct Config {
     uint32_t gcCalmWaitMs      = 0;       // hold a collection up to this long for a frame with little work; 0 = stock
     bool     freezeLoadFirst   = true;    // while the game is frozen to wait for areas, add those before removing old ones
     uint32_t loadAheadCm       = 1000;    // start loading the area behind a door this much farther away; 0 = stock
+    uint32_t areaAheadCm       = 0;       // also load areas behind doors of other areas within this distance; 0 = stock
     uint32_t endPlayBatch      = 10;      // actors shut down between deadline checks when a level is removed (stock 100); 0 = stock
     bool     abTest            = false;   // alternate the streaming changes on/off in random blocks
     uint32_t abBlockSeconds    = 10;
@@ -63,7 +64,7 @@ inline uint64_t RetAddr(const HookRegs* r) { return *(const uint64_t*)((const ui
 inline uint64_t StackArg(const HookRegs* r, int n /*5..12*/) { return *(const uint64_t*)((const uint8_t*)r + 0xB0 + (n - 5) * 8); }
 
 // ---- events (any thread -> sampler thread -> log) -------------------------
-enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10, EV_DOOR = 11, EV_TIMERS = 12, EV_SPAWNS = 13, EV_TEXBLOCK = 14, EV_GCMARK = 15 };
+enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10, EV_DOOR = 11, EV_TIMERS = 12, EV_SPAWNS = 13, EV_TEXBLOCK = 14, EV_GCMARK = 15, EV_LOADIO = 16, EV_AREA = 17 };
 enum D3DApi : uint16_t {
     API_CreateCommittedResource, API_CreatePlacedResource, API_CreateHeap,
     API_CreateCommittedResource1, API_CreateHeap1, API_CreateReservedResource,
@@ -148,6 +149,19 @@ bool DoorsReady();                           // LoadAheadCm can work
 extern "C" bool jsfix_DoorDistances(uint8_t* door, const uint64_t* area, uint64_t* behind, float* load, float* keep);
 extern "C" float jsfix_DoorDistance(uint8_t* door, const float* pos);
 
+// areas.cpp: load areas by distance to any door
+bool AreasReady();                           // AreaAheadCm can work
+void AreasMemoryPoll();                      // sampler thread
+int MemoryState(int before, uint64_t used, uint64_t budget, uint64_t ramFree, uint64_t ramTotal);
+extern "C" void jsfix_MeasureAreas(uint8_t* mgr, uint8_t* world, uint64_t area, const void* tags, const float* pos, char keepCheck, void* results);
+
+// loadio.cpp: log what loading consists of
+void LoadIoInit();                           // DllMain
+void LoadIoPoll();                           // sampler thread
+void LoadIoStart(uint8_t* level);            // game thread
+void LoadIoTick();                           // game thread, once per frame
+extern "C" bool jsfix_Unpack(void* self, void* to, int32_t* size, const void* from, int32_t fromSize);
+
 // bursts.cpp: log what runs in bursts of game logic
 extern "C" void* jsfix_FindFunctionChecked(uint8_t* object, uint64_t name);
 extern "C" void jsfix_TimerTick(void* timers, float dt);
@@ -172,8 +186,8 @@ extern double g_qpcToUs;
 }  // namespace jsfix
 
 // Called from the asm wrappers (C linkage).
-constexpr int kMaxWrappers = 64;          // ids 0..19 exe hooks, 20..63 streaming table wrappers
-constexpr int kMaxHooks = 20;
+constexpr int kMaxWrappers = 64;          // ids 0..23 exe hooks, 24..63 streaming table wrappers
+constexpr int kMaxHooks = 24;
 extern "C" int jsfix_on_enter(uint32_t id, jsfix::HookRegs* regs);      // nonzero = skip original
 extern "C" uint64_t jsfix_on_exit(uint32_t id, jsfix::HookRegs* regs, uint64_t ret);  // returns rax to hand back
 extern "C" void* jsfix_trampolines[kMaxWrappers];

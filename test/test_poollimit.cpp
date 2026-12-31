@@ -24,6 +24,8 @@ extern "C" float jsfix_DoorDistance(uint8_t*, const float*) { return 0; }
 extern "C" void* jsfix_FindFunctionChecked(uint8_t*, uint64_t) { return nullptr; }
 extern "C" void jsfix_TimerTick(void*, float) {}
 extern "C" void jsfix_SpawnQueue(uint8_t*, void*) {}
+extern "C" void jsfix_MeasureAreas(uint8_t*, uint8_t*, uint64_t, const void*, const float*, char, void*) {}
+extern "C" bool jsfix_Unpack(void*, void*, int32_t*, const void*, int32_t) { return false; }
 using namespace jsfix;
 static uint64_t Now();
 namespace jsfix { uint64_t CurrentFrame() { return Now(); } }

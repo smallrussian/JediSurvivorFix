@@ -95,6 +95,21 @@ static const HookTarget kHookTargets[] = {
     //   1438ad7f7 push rdi
     //   1438ad7f8 sub rsp, 0x90
     {"Door_Distance", 0x38ad7f0, 1, 15, {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08, 0x57, 0x48, 0x81, 0xec, 0x90, 0x00, 0x00, 0x00}, 0, {{0,0,0}}, 0x0},
+    // URsStreamingManager: per area smallest door distance, load and show flags (note 29)
+    //   1438912b0 mov qword ptr [rsp + 0x18], r8
+    //   1438912b5 push rbx
+    //   1438912b6 push rbp
+    //   1438912b7 push rsi
+    //   1438912b8 push rdi
+    //   1438912b9 push r12
+    //   1438912bb push r14
+    //   1438912bd push r15
+    {"MeasureAreas", 0x38912b0, 1, 15, {0x4c, 0x89, 0x44, 0x24, 0x18, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57}, 0, {{0,0,0}}, 0x0},
+    // Oodle compression format, Uncompress: calls OodleLZ_Decompress 0x144809560
+    //   141938430 mov qword ptr [rsp + 8], rbx
+    //   141938435 mov qword ptr [rsp + 0x18], rbp
+    //   14193843a mov qword ptr [rsp + 0x20], rsi
+    {"Oodle_Uncompress", 0x1938430, 1, 15, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20}, 0, {{0,0,0}}, 0x0},
     // FTimerManager::Tick: 'TimerManager' stat name
     //   1439edd90 push rbp
     //   1439edd92 push r13

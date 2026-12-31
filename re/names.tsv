@@ -171,3 +171,11 @@
 141ece2b0	FGCArrayPool::ClearWeakReferences	high	clears weak pointers to unreachable objects
 1438b8fb0	FLevelStreamingGCHelper::PrepareStreamedOutLevelsForGC (pre-GC listener)	medium	loops worlds, calls 1438961e0
 140a4ae40	empty function (here ModifyThreadAssignmentForUObjectReferenceCollector)	high	ret 0, shared by many callers
+143896dd0	URsStreamingManager::AddDoor	high	appends to the door list +0x1D0
+1438b8d50	AreaDoor::PostInitialize (registers itself)	medium	calls base, gets the world manager, AddDoor
+143891020	URsStreamingManager::SortAreas	high	MeasureAreas, then order by distance into +0x328 / +0x408
+14389f8f0	URsStreamingManager::UpdateAreas	high	per frame: current area, then requests per area
+14388adf0	URsStreamingManager::RequestAreaLevels	high	asks for / releases the levels of one area, marks blocking
+14388c600	URsStreamingManager::IsBusy	medium	+0x208, GC phase, +0x20B, unsettled levels
+143899590	URsStreamingManager::SetCurrentArea	high	writes +0x1E0, StreamingArea gameplay tag
+141938430	FOodleCompressionFormat::Uncompress	high	calls OodleLZ_Decompress 144809560

@@ -15,6 +15,7 @@ Everything here is about one exact file: `JediSurvivor.exe`, sha256
 | Topic | Notes |
 |---|---|
 | level loading, threads, scheduling, the loading freeze | 02, 09, 10, 11, 16, 19, 21 |
+| which areas are asked for and when, loading by distance, what loading consists of | 21, 29 |
 | garbage collection | 03, 18 |
 | graphics memory: allocator limits, buffer blocks, texture blocks | 07, 08, 17, 24 |
 | render target pool / shadow maps | 14 |

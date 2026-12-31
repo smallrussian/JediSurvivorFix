@@ -126,6 +126,7 @@ static void NoteLoadStart(uint8_t* level) {
     const uint64_t frame = CurrentFrame();
     if (!e.first || e.lastFrame + 1 < frame) e.first = Qpc();
     e.lastFrame = frame;
+    if (g_cfg.profilerEnabled) LoadIoStart(level);
 }
 
 static struct { uint8_t* manager; void* vtable; uint64_t start, frame; } s_pause;   // game thread only

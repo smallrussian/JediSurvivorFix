@@ -124,6 +124,7 @@ extern "C" int jsfix_on_enter(uint32_t id, HookRegs* regs) {
             if (f == 1 && g_cfg.streamHooks) InstallStreamTableHooks();
             if (f == 1) InstallTickHooks();
             StreamPauseTick();
+            LoadIoTick();
         }
     }
     bool anyThread = (int)id == s_idNiagara || wait;
@@ -451,6 +452,21 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
              d.a[7] == ~0ull ? -1.0 : d.a[7] * g_qpcToUs / 1000);
         break;
     }
+    case EV_LOADIO: {    // "IO <frame> <level> <ms from start to loaded> <reads> <KB> <ms busy> <ms sum> <unpacked blocks> <KB> <ms busy> <ms sum> <loading thread CPU ms, -1 = unknown>"
+        const double k = g_qpcToUs / 1000;
+        Logf("IO %llu %llx %.1f %llu %llu %.1f %.1f %llu %llu %.1f %.1f %.1f\n", (unsigned long long)e.frame, d.a[0], dur, d.a[1], d.a[2] >> 10, d.a[3] * k, d.a[4] * k,
+             d.a[5], d.a[6] >> 10, d.a[7] * k, d.a[8] * k, d.a[9] == ~0ull ? -1.0 : d.a[9] / 1000.0);
+        break;
+    }
+    case EV_AREA: {      // "AR <frame> <ask|far|stock|enter|memory|settled|jump> <area> <cm> <ms since we asked, -1 = not> <ms since the game asked, -1 = not> <areas asked for> <us this took last frame> <1 = really asked for>"
+        static const char* const why[] = {"ask", "far", "stock", "enter", "memory", "settled", "jump"};
+        char name[80];
+        float cm;
+        NameText((uint32_t)d.a[1], name, sizeof name); memcpy(&cm, &d.a[2], 4);
+        auto ms = [&](uint64_t t) { return t == ~0ull ? -1.0 : t * g_qpcToUs / 1000; };
+        Logf("AR %llu %s %s %.0f %.0f %.0f %llu %.1f %llu\n", (unsigned long long)e.frame, d.a[0] < 7 ? why[d.a[0]] : "?", name, cm, ms(d.a[3]), ms(d.a[4]), d.a[5], d.a[6] * g_qpcToUs, d.a[7]);
+        break;
+    }
     case EV_TIMERS: {    // "J <frame> = <ms in all timers> <ms in named ones> <calls>", then "J <frame> <class:function> <ms> <calls> <longest ms>"
         const double k = g_qpcToUs / 1000;
         if (!d.a[0]) { Logf("J %llu = %.3f %.3f %llu\n", (unsigned long long)e.frame, dur, d.a[2] * k, d.a[3]); break; }
@@ -623,7 +639,7 @@ static DWORD WINAPI SamplerMain(void*) {
         if (s_modsDirty) RefreshModules();
         uint64_t now = Qpc();
         if (now - lastDiscover > second / 2) { DiscoverRenderThreads(); lastDiscover = now; }
-        if (now - lastControl > second / 5) { ControlPoll(); RenderPoolPoll(CurrentFrame()); LoadLimitsPoll(); lastControl = now; }
+        if (now - lastControl > second / 5) { ControlPoll(); RenderPoolPoll(CurrentFrame()); LoadLimitsPoll(); AreasMemoryPoll(); LoadIoPoll(); lastControl = now; }
         if (g_cfg.sampleIntervalUs && !GameExiting())
             for (int i = 0; i < 3; ++i) SampleOne(i);
         else if (g_cfg.waitSampleMs && !GameExiting()) {

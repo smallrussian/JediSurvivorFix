@@ -643,10 +643,12 @@ void* ReplacementFor(const char* hookName) {
     if (!lstrcmpA(hookName, "SkinCache_Release")) return g_cfg.fixSkinCacheCrash ? (void*)&jsfix_ReleaseSkinCacheEntry : nullptr;
     if (!lstrcmpA(hookName, "Door_Distances")) return (void*)&jsfix_DoorDistances;
     if (!lstrcmpA(hookName, "Door_Distance")) return (void*)&jsfix_DoorDistance;
+    if (!lstrcmpA(hookName, "MeasureAreas")) return (void*)&jsfix_MeasureAreas;
     if (!g_cfg.profilerEnabled) return nullptr;            // the rest only writes log lines
     if (!lstrcmpA(hookName, "TimerManager_Tick")) return (void*)&jsfix_TimerTick;
     if (!lstrcmpA(hookName, "FindFunctionChecked")) return (void*)&jsfix_FindFunctionChecked;
     if (!lstrcmpA(hookName, "AI_SpawnQueue")) return (void*)&jsfix_SpawnQueue;
+    if (!lstrcmpA(hookName, "Oodle_Uncompress")) return (void*)&jsfix_Unpack;
     return nullptr;
 }
 

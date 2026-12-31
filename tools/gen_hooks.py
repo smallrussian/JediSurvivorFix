@@ -35,6 +35,8 @@ TARGETS = [
     ("Niagara_AllocateGPU", 0x140E47690, 0, "FNiagaraDataBuffer::AllocateGPU: reads fx.NiagaraGPUDataBufferChunkSize; 4 FRWBuffers at +0x60"),
     ("Door_Distances", 0x1438C05B0, 1, "area door + current area -> area behind it, load and keep distance (leaf, no .pdata)"),
     ("Door_Distance", 0x1438AD7F0, 1, "distance from the player to an area door's box"),
+    ("MeasureAreas", 0x1438912B0, 1, "URsStreamingManager: per area smallest door distance, load and show flags (note 29)"),
+    ("Oodle_Uncompress", 0x141938430, 1, "Oodle compression format, Uncompress: calls OodleLZ_Decompress 0x144809560"),
     ("TimerManager_Tick", 0x1439EDD90, 1, "FTimerManager::Tick: 'TimerManager' stat name"),
     ("FindFunctionChecked", 0x141F36840, 1, "UObject::FindFunctionChecked(FName)"),
     ("AI_SpawnQueue", 0x140FDA270, 1, "runs every queued AI spawn request"),

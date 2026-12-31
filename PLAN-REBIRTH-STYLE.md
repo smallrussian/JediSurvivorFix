@@ -1,6 +1,6 @@
 # Plan: Rebirth-style loading and drawing in Jedi: Survivor
 
-Written 2026-12-31. Nothing here is built yet. Background: `FF7-REBIRTH-REPORT.md`, notes 15, 18, 19, 21, 24, 25.
+Written 2026-12-31. Part A: steps A1-A4 built as v0.8.0, not flown yet (note 29). The rest is not built. Background: `FF7-REBIRTH-REPORT.md`, notes 15, 18, 19, 21, 24, 25.
 
 ## What the recordings say
 From `20261231-104923_v0.7.8-record` (100 s flight, RTX 5080, 9800X3D, extra logging on, so a little slower than normal play).
