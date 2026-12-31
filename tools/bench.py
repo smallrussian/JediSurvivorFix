@@ -26,7 +26,7 @@ except ImportError:
     sys.exit("error: bench/ is empty. Run: git submodule update --init")
 
 RESULTS = ROOT / "bench-results"
-STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
+STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
 Err = sb.BenchError
 
 

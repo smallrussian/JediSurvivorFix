@@ -17,6 +17,7 @@ void EmitEvent(const EventData& e) { ++events; last = e; }
 void Logf(const char* fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 bool BuildMatches() { return false; }
 void StreamTestGc(const uint8_t* const* engine, const float* period, const uint8_t* pauseFlag);
+void StreamTestFreeze(volatile LONG* unloadFirst);
 void StreamTestInit(double* spc, double* start, double bias, uint32_t id, int kind, int index);
 }  // namespace jsfix
 extern "C" void* jsfix_trampolines[64] = {};
@@ -112,7 +113,7 @@ int main() {
     auto phase = [&](int v) { memcpy(manager + 0x1F8, &v, 4); };
     HookRegs g{}; g.rcx = (uint64_t)manager;
     const uint64_t ms = (uint64_t)f.QuadPart / 1000; g_qpcToUs = 1e6 / (double)f.QuadPart;
-    auto ask = [&](uint64_t workMs) { ++frame; StreamFrameWork(workMs * ms); return StreamEnter(24, &g, sc); };
+    auto ask = [&](uint64_t workMs) { ++frame; StreamFrameWork(workMs * ms); if (StreamEnter(24, &g, sc)) return true; StreamExit(24, &g, sc, 0, 0, 1); return false; };
     g_cfg.gcCalmWaitMs = 50; events = 0; frame = 1000; phase(1); since(9.f);
     check("GC: too few frames seen, not held", !ask(30) && events == 1);
     for (int i = 0; i < 64; ++i) StreamFrameWork((5 + i % 8) * ms);          // 5..12 ms, median 9
@@ -131,6 +132,34 @@ int main() {
     frame += 10; flag = 1; check("GC: never held while the pause flag is set", !ask(20)); flag = 0;
     frame += 10; phase(0); check("GC: direct requests are never held", !ask(20)); phase(1);
     frame += 10; g_cfg.gcCalmWaitMs = 0; events = 0; check("GC: GcCalmWaitMs=0 never holds, still logs", !ask(20) && events == 1);
+    g_cfg.gcCalmWaitMs = 0; frame += 10; events = 0;
+    for (int i = 0; i < 3; ++i) { ++frame; StreamEnter(24, &g, sc); StreamExit(24, &g, sc, 0, 0, 0xFF00); Sleep(5); }
+    const int refused = events; ++frame; StreamEnter(24, &g, sc); StreamExit(24, &g, sc, 0, 0, 1);
+    check("GC: refused by the game: one line, with the whole wait", refused == 0 && events == 1 && last.end - last.start >= 12 * ms);
+    // freeze: areas waited for first
+    static volatile LONG unloadFirst = 1; StreamTestFreeze(&unloadFirst);
+    static uint8_t lv[2][0x300]; uint8_t* list[2] = {lv[0], lv[1]};
+    *(uint8_t***)(manager + 0xD8) = list; auto count = [&](int n) { memcpy(manager + 0xE0, &n, 4); };
+    auto st = [&](int i, int s) { memcpy(lv[i] + 0x128, &s, 4); };
+    StreamTestInit(&spc, &startTime, 0.0, 25, 1, 1);           // level step 1 = start load
+    *(void**)(machine + 0x10) = lv[0]; *(void***)lv[0] = levelVtbl; frame += 10; Enter(25, future, sc); Sleep(20);
+    p.rcx = (uint64_t)manager; manager[0x202] = 0; count(2); st(0, 8); st(1, 9); events = 0;
+    auto begin = [&] { StreamEnter(23, &p, sc); manager[0x202] = 1; StreamExit(23, &p, sc, Qpc(), Qpc()); };
+    g_cfg.freezeLoadFirst = true; begin();
+    check("freeze: removing first is switched off at once", unloadFirst == 0);
+    StreamPauseTick(); check("freeze: both areas logged with their state", events == 2 && last.type == EV_WAITLEVEL && last.a[1] == 9 && last.a[3] == 0);
+    StreamPauseTick(); check("freeze: no change, nothing logged", events == 2);
+    st(0, 9); StreamPauseTick();
+    check("freeze: new state logged, with the time since loading began", events == 3 && last.a[1] == 9 && last.a[3] && last.end - last.a[3] >= 18 * ms);
+    count(1); StreamPauseTick(); check("freeze: finished area logged once", events == 4 && last.a[4] == 1 && unloadFirst == 0);
+    manager[0x202] = 0; count(0); StreamPauseTick();
+    check("freeze over: game's order back, last area and pause logged", unloadFirst == 1 && events == 6 && last.type == EV_PAUSE);
+    begin(); Sleep(400); StreamPauseTick(); const bool still = unloadFirst == 0; Sleep(130); StreamPauseTick();
+    check("freeze longer than 0.5 s: game's order back", still && unloadFirst == 1);
+    manager[0x202] = 0; StreamPauseTick(); g_cfg.freezeLoadFirst = false; begin();
+    check("FreezeLoadFirst=0: untouched", unloadFirst == 1); manager[0x202] = 0; StreamPauseTick();
+    g_cfg.freezeLoadFirst = true; begin(); unloadFirst = 5; manager[0x202] = 0; StreamPauseTick();
+    check("game set its own value meanwhile: kept", unloadFirst == 5);
     printf(fails ? "FAILED\n" : "ALL PASSED\n");
     return fails;
 }

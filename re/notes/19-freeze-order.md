@@ -28,11 +28,17 @@ In 0.7.2 off1 removal was over at 0.04 s and adding still began only at 0.11 s, 
 waited for there, possibly loading from disk. Unknown: the state of the blocking levels when the freeze begins (no step >= 0.25 ms was
 logged for them before it). So the saving is somewhere between a little and about 0.3 s.
 
-## Possible fix (not built)
-Write 0 to 0x14650D348 while a streaming pause is active, and restore it when the pause ends. The loop reads it for every level, so the
-game itself then skips unloading and only works on the areas it waits for; unloading resumes afterwards under the normal budget.
-Costs: old and new areas are in memory together a little longer. Guard: go back to stock if a pause lasts over ~2 s, in case a blocking
-level needs an unload first. Log the blocking levels' states at the start of the pause, to settle the point under "Limit".
+## Fix (v0.7.5, not yet run in the game)
+`FreezeLoadFirst=1` (live): 0 is written to 0x14650D348 the moment the pause begins and the old value put back at the first frame after
+it ends. The loop reads it for every level, so the game itself skips removals and only works on the areas it waits for.
+- **Back to stock after 0.5 s** of freeze: some levels share a loaded level with another one (+0x178/+0x180, 1438873c0) and might need
+  its removal first. Not seen, but the freeze would then never end by itself.
+- Cost: old and new areas are in memory together a little longer.
+- Log, for every area waited for, at each change of state:
+  `V <frame> <ms since the freeze began> <level> <state> <wanted> <ms since its loading began, -1 = not seen> <1 = done>`.
+  States: 1 start load, 4 loading, 7/8 loaded, 9 being added, 11/12 in the world. State below 8 at the start = waiting for the disk.
+
+Success: `U` durations clearly under 0.38 s, blocking `Q ... 9` steps right at the start. Watch for freezes just over 0.5 s.
 
 ## Not answered
 Why these areas are asked for only at 18.57 s. The check that starts the pause is `14388adf0` (from the per-frame visibility update

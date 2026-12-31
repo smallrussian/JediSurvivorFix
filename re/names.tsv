@@ -106,3 +106,9 @@
 14388c030	URsStreamingManager::AddBlockingLevel	high	adds to blocking list +0xD8 (count +0xE0) and marks its dependencies blocking too
 143897220	URsStreamingManager::RemoveBlockingLevel	high	called when a blocking level reached its state
 143878b90	FRsStreamingLevel::CurrentState	high	follows +0x180 to the shared owner, returns +0x128
+141134490	(second actor tick class)::ExecuteTick	medium	vtable 144e90be8
+1438ec9b0	FSkeletalMeshComponentEndPhysicsTickFunction::ExecuteTick	high	vtable 1457ee470
+1438ec890	FSkeletalMeshComponentClothTickFunction::ExecuteTick	high	vtable 1457ee498
+1437db500	FStartPhysicsTickFunction::ExecuteTick	high	vtable 1458d9350
+1437db240	FEndPhysicsTickFunction::ExecuteTick	high	vtable 1458d9378
+141d55b60	FName::ToString	high	found by UE4SS; FNamePool at 1468fd780

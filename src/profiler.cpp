@@ -111,6 +111,7 @@ extern "C" int jsfix_on_enter(uint32_t id, HookRegs* regs) {
             s_frame.store(f, std::memory_order_release);
             // the streaming tables are filled by static initialisers and only used by the game thread
             if (f == 1 && g_cfg.streamHooks) InstallStreamTableHooks();
+            if (f == 1) InstallTickHooks();
             StreamPauseTick();
         }
     }
@@ -137,8 +138,8 @@ extern "C" uint64_t jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t ret) {
     uint32_t depth = --ts->depth;
     if (depth >= 64) return ret;
     uint64_t start = ts->enter[depth], end = Qpc();
-    if ((int)id == s_idTick) StreamFrameWork(end - start);
-    if (IsStreamHook(id)) { StreamExit(id, regs, ts->scratch[depth], start, end); return ret; }
+    if ((int)id == s_idTick) { StreamFrameWork(end - start); TickFrameEnd(end - start); }
+    if (IsStreamHook(id)) { StreamExit(id, regs, ts->scratch[depth], start, end, ret); return ret; }
     EventData d;
     d.id = (uint16_t)id;
     d.depth = depth;
@@ -381,6 +382,17 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
         Logf("W %llu %.1f %.1f %.2f %.2f %llu\n", (unsigned long long)e.frame, dur, d.a[0] * g_qpcToUs / 1000, d.a[1] * g_qpcToUs / 1000,
              d.a[2] * g_qpcToUs / 1000, d.a[3]);
         break;
+    case EV_WAITLEVEL:   // an area the frozen game waits for: "V <frame> <ms since the freeze began> <level> <state> <wanted state> <ms since its loading began, -1 = not seen> <1 = no longer waited for>"
+        Logf("V %llu %.1f %llx %d %d %.0f %llu\n", (unsigned long long)e.frame, dur, d.a[0], (int)d.a[1], (int)d.a[2],
+             d.a[3] ? (d.end - d.a[3]) * g_qpcToUs / 1000 : -1.0, d.a[4]);
+        break;
+    case EV_TICKS: {     // "L <frame> = <ms in timed ticks> <calls> <game work ms>", then "L <frame> <kind:class> <ms> <calls> <longest ms>"
+        const double k = g_qpcToUs / 1000;
+        char name[96] = "=";
+        if (d.a[0]) TickName(d.a[0], name, sizeof name);
+        Logf("L %llu %s %.3f %llu %.3f\n", (unsigned long long)e.frame, name, d.a[1] * k, d.a[2], d.a[3] * k);
+        break;
+    }
     case EV_NIAGARA:
         Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,
              d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.a[6], d.a[7], d.a[8], d.a[9], (unsigned)d.hr, stack);

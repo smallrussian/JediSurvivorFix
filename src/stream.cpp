@@ -51,7 +51,7 @@ static const uint8_t* s_pauseFlag = nullptr;         // streaming pause active: 
 static constexpr int kWorkRing = 64;
 static uint64_t s_work[kWorkRing];                   // work of the last frames, qpc ticks (game thread only)
 static uint32_t s_workNum = 0;
-static struct { uint64_t firstAsk, held, heldFrames, lastFrame; } s_gc;
+static struct { uint64_t firstAsk, held, heldFrames, lastFrame, asked, work, median; } s_gc;
 
 void StreamFrameWork(uint64_t ticks) { s_work[s_workNum++ % kWorkRing] = ticks; }
 
@@ -77,17 +77,96 @@ static bool HoldCollection(const uint8_t* mgr) {
         ++s_gc.heldFrames;
         return true;
     }
-    EventData d;
-    d.type = EV_GC;
-    d.start = s_gc.firstAsk;
-    d.end = now;
-    d.a[0] = now - s_gc.held; d.a[1] = work; d.a[2] = median; d.a[3] = s_gc.heldFrames;
-    EmitEvent(d);
-    s_gc.firstAsk = 0;
+    s_gc.asked = now; s_gc.work = work; s_gc.median = median;
     return false;
 }
 
+static void CollectionAnswer(bool collected) {     // the game can still refuse, then it asks again next frame
+    if (!s_gc.asked) return;
+    if (collected) {
+        EventData d;
+        d.type = EV_GC;
+        d.start = s_gc.firstAsk;
+        d.end = s_gc.asked;
+        d.a[0] = s_gc.asked - s_gc.held; d.a[1] = s_gc.work; d.a[2] = s_gc.median; d.a[3] = s_gc.heldFrames;
+        EmitEvent(d);
+        s_gc.firstAsk = 0;
+    }
+    s_gc.asked = 0;
+}
+
+// While the world is frozen, only areas the game waits for should be worked on, but AlwaysUnloadBeforeLoading=1 lets
+// removals go first and use up the time (re/notes/19). The level loop reads the setting for every level, so 0 for the
+// length of the freeze is enough. A freeze longer than kFreezeMaxUs goes back to stock, in case an area needs a removal.
+static volatile LONG* s_unloadFirst = nullptr;       // rs.streaming.AlwaysUnloadBeforeLoading
+static LONG s_unloadFirstStock = 0;
+static bool s_unloadFirstOff = false;
+static constexpr double kFreezeMaxUs = 5e5;
+static void FreezeOrder(bool loadFirst) {
+    if (loadFirst == s_unloadFirstOff || !s_unloadFirst) return;
+    if (loadFirst) { if (!*s_unloadFirst) return; s_unloadFirstStock = InterlockedExchange(s_unloadFirst, 0); }
+    else InterlockedCompareExchange(s_unloadFirst, s_unloadFirstStock, 0);   // unless the game set its own value
+    s_unloadFirstOff = loadFirst;
+}
+
+// When did a level start loading? Step 1 ("start load") runs every frame until the load is allowed to begin.
+struct LoadStart { uint8_t* level; uint64_t first, lastFrame; };
+static LoadStart s_loads[1024];
+static LoadStart& LoadSlot(uint8_t* level) {
+    const uint32_t h = (uint32_t)(((uintptr_t)level >> 4) * 2654435761u) >> 22;
+    for (int i = 0; i < 64; ++i) {
+        LoadStart& e = s_loads[(h + i) & 1023];
+        if (e.level == level) return e;
+        if (!e.level) { e = {level, 0, 0}; return e; }
+    }
+    return s_loads[h] = {level, 0, 0};
+}
+static void NoteLoadStart(uint8_t* level) {
+    LoadStart& e = LoadSlot(level);
+    const uint64_t frame = CurrentFrame();
+    if (!e.first || e.lastFrame + 1 < frame) e.first = Qpc();
+    e.lastFrame = frame;
+}
+
 static struct { uint8_t* manager; void* vtable; uint64_t start, frame; } s_pause;   // game thread only
+
+// Areas the game waits for during the freeze: manager +0xD8 array, +0xE0 count; level +0x128 state, +0x290 wanted state.
+struct Waiting { uint8_t* level; int32_t state; bool gone; };
+static Waiting s_waiting[64];
+static int s_numWaiting = 0;
+static bool Peek(const void* p, void* out, size_t n) { return ReadProcessMemory(GetCurrentProcess(), p, out, n, nullptr) != 0; }
+static void LogWaiting(const Waiting& w, int32_t wanted) {
+    EventData d;
+    d.type = EV_WAITLEVEL;
+    d.start = s_pause.start;
+    d.end = Qpc();
+    d.a[0] = (uint64_t)w.level; d.a[1] = (uint32_t)w.state; d.a[2] = (uint32_t)wanted;
+    d.a[3] = LoadSlot(w.level).first; d.a[4] = w.gone;
+    EmitEvent(d);
+}
+static void PollWaiting(uint8_t* manager) {
+    uint8_t* levels[64];
+    uint8_t* const* data = nullptr;
+    int32_t num = 0;
+    if (!Peek(manager + 0xD8, &data, 8) || !Peek(manager + 0xE0, &num, 4)) return;
+    if (num < 0 || num > 64 || (num && !Peek(data, levels, 8 * num))) return;
+    for (int i = 0; i < num; ++i) {
+        int k = 0;
+        while (k < s_numWaiting && s_waiting[k].level != levels[i]) ++k;
+        if (k == s_numWaiting && k < 64) s_waiting[s_numWaiting++] = {levels[i], -1, false};
+    }
+    for (int k = 0; k < s_numWaiting; ++k) {
+        Waiting& w = s_waiting[k];
+        if (w.gone) continue;
+        int32_t state = -2, wanted = -2;
+        Peek(w.level + 0x128, &state, 4);
+        Peek(w.level + 0x290, &wanted, 4);
+        const bool gone = std::find(levels, levels + num, w.level) == levels + num;
+        if (state == w.state && !gone) continue;
+        w.state = state; w.gone = gone;
+        LogWaiting(w, wanted);
+    }
+}
 
 // FPlatformTime::Seconds() as the game computes it (0x1438798D0)
 static double* s_secPerCycle = nullptr;
@@ -152,6 +231,8 @@ void InstallStreamTableHooks() {
     s_engine = (const uint8_t* const*)(g_exeBase + 0x6A6B6C8);
     s_gcPeriod = (const float*)(g_exeBase + 0x650D350);
     s_pauseFlag = (const uint8_t*)(g_exeBase + 0x6A62E1C);
+    s_unloadFirst = (volatile LONG*)(g_exeBase + 0x650D348);
+    if (*s_unloadFirst != 0 && *s_unloadFirst != 1) { Logf("stream: FreezeLoadFirst SKIPPED, unexpected value %ld\n", *s_unloadFirst); s_unloadFirst = nullptr; }
     auto wrapSlot = [&](uint32_t slotRva, uint32_t fn, int kind, const char* name) {
         void** slot = (void**)(g_exeBase + slotRva);
         DWORD old;
@@ -185,6 +266,7 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
     memcpy(&deadline, r->xmm[1], sizeof deadline);
     uint8_t* level = LevelOf(r);
     scratch[2] = (uint64_t)level;
+    if (h.kind == 1 && h.index == 1 && level) NoteLoadStart(level);
     if (h.kind == 1 && g_cfg.enforceDeadline && h.index != 9 && h.index != 10 && deadline > 0 && level) {
         uint8_t* mgr = ManagerOf(level);
         bool paused = mgr && mgr[0x202];
@@ -215,11 +297,15 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
     return false;
 }
 
-void StreamExit(uint32_t id, HookRegs*, uint64_t* scratch, uint64_t start, uint64_t end) {
-    if (s_hooks[id].kind == kCollectKind) return;                 // the collection itself is timed by its own hook
+void StreamExit(uint32_t id, HookRegs*, uint64_t* scratch, uint64_t start, uint64_t end, uint64_t ret) {
+    if (s_hooks[id].kind == kCollectKind) { CollectionAnswer((ret & 0xFF) != 0); return; }   // bool result
     if (s_hooks[id].kind == kPauseKind) {
         auto* mgr = (uint8_t*)scratch[2];
-        if (!scratch[3] && mgr[0x202] && !s_pause.manager) s_pause = {mgr, *(void**)mgr, start, CurrentFrame()};
+        if (!scratch[3] && mgr[0x202] && !s_pause.manager) {
+            s_pause = {mgr, *(void**)mgr, start, CurrentFrame()};
+            s_numWaiting = 0;
+            FreezeOrder(g_cfg.freezeLoadFirst);
+        }
         return;
     }
     if (scratch[0]) *(int32_t*)scratch[0] = (int32_t)scratch[1];   // restore clamped batch size
@@ -244,9 +330,12 @@ void StreamPauseTick() {
     if (!s_pause.manager) return;
     void* vtable = nullptr;
     uint8_t paused = 0;
+    if ((double)(Qpc() - s_pause.start) * g_qpcToUs > kFreezeMaxUs) FreezeOrder(false);
     const HANDLE self = GetCurrentProcess();
     if (ReadProcessMemory(self, s_pause.manager, &vtable, sizeof vtable, nullptr) && vtable == s_pause.vtable &&
-        ReadProcessMemory(self, s_pause.manager + 0x202, &paused, 1, nullptr) && paused) return;
+        ReadProcessMemory(self, s_pause.manager + 0x202, &paused, 1, nullptr) && paused) { PollWaiting(s_pause.manager); return; }
+    FreezeOrder(false);
+    if (vtable == s_pause.vtable) PollWaiting(s_pause.manager);
     EventData d;
     d.type = EV_PAUSE;
     d.start = s_pause.start;
@@ -257,6 +346,7 @@ void StreamPauseTick() {
 }
 
 #ifdef JSFIX_TEST
+void StreamTestFreeze(volatile LONG* unloadFirst) { s_unloadFirst = unloadFirst; }
 void StreamTestGc(const uint8_t* const* engine, const float* period, const uint8_t* pauseFlag) {
     s_engine = engine; s_gcPeriod = period; s_pauseFlag = pauseFlag;
 }

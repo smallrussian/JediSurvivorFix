@@ -65,4 +65,4 @@ Also seen: merging gameplay tags still takes 5-9 ms in its worst frames, althoug
 - Calm-frame delay: no benefit visible (8 of 31 collections in slow frames, against 8 of 26).
 - KeepBlocks does what it should (no block deleted). Frame time benefit not separable in two flights.
 - fps lower with the settings on in both flights (2-6 %). Cause unknown; could be flight order.
-- Log flaw: during loading screens a `W` line is written every frame, because the game still refuses after we let the request through.
+- Log flaw: during loading screens a `W` line is written every frame, because the game still refuses after we let the request through. Fixed in 0.7.5: written only when the game really collected.

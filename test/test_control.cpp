@@ -86,6 +86,8 @@ int wmain(int argc, wchar_t** argv) {
     s_blocks = true;
     Request("id=a2g\nGcMinPeriodMs=0\nGcCalmWaitMs=0\n"); ControlPoll();
     check("garbage collection settings switch live", g_cfg.gcMinPeriodMs == 0 && g_cfg.gcCalmWaitMs == 0 && Ack().find("GcMinPeriodMs=0\nGcCalmWaitMs=0\n") != std::string::npos);
+    Request("id=a2f\nFreezeLoadFirst=0\nTickProfile=1\nTickReportMs=20\n"); ControlPoll();
+    check("freeze order and breakdown switch live", !g_cfg.freezeLoadFirst && g_cfg.tickProfile && g_cfg.tickReportMs == 20 && Ack().find("FreezeLoadFirst=0\nTickProfile=1\nTickReportMs=20\n") != std::string::npos);
     Request("id=a2c\nPauseBudgetMs=0\nEndPlayBatch=0\n"); ControlPoll();
     check("level loading limits switch live", g_cfg.pauseBudgetMs == 0 && g_cfg.endPlayBatch == 0 && Ack().find("PauseBudgetMs=0\nEndPlayBatch=0\n") != std::string::npos);
     s_limits = false;

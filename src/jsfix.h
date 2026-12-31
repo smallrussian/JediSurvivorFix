@@ -16,6 +16,8 @@ struct Config {
     bool     sampleRenderThreads = true;  // also sample render + RHI threads
     bool     d3d12Hooks        = true;    // time D3D12 resource/PSO creation (device vtable)
     uint32_t d3dMinUs          = 100;     // D3D12 calls shorter than this are only counted
+    bool     tickProfile       = false;   // time every object's logic per class (ticks.cpp)
+    uint32_t tickReportMs      = 14;      // write the breakdown of frames with at least this much game work
     bool     niagaraHook       = true;    // log Niagara GPU buffer reallocations
     // fixes
     bool     fixAppendTags     = true;  // O(N+M) FGameplayTagContainer::AppendTags
@@ -35,6 +37,7 @@ struct Config {
     uint32_t pauseBudgetMs     = 6;       // level work per frame while the game pauses itself to load (stock 500); 0 = stock
     uint32_t gcMinPeriodMs     = 0;       // shortest time between garbage collections; level loading waits for them (stock 5000); 0 = stock
     uint32_t gcCalmWaitMs      = 0;       // hold a collection up to this long for a frame with little work; 0 = stock
+    bool     freezeLoadFirst   = true;    // while the game is frozen to wait for areas, add those before removing old ones
     uint32_t endPlayBatch      = 10;      // actors shut down between deadline checks when a level is removed (stock 100); 0 = stock
     bool     abTest            = false;   // alternate the streaming changes on/off in random blocks
     uint32_t abBlockSeconds    = 10;
@@ -54,7 +57,7 @@ inline uint64_t RetAddr(const HookRegs* r) { return *(const uint64_t*)((const ui
 inline uint64_t StackArg(const HookRegs* r, int n /*5..12*/) { return *(const uint64_t*)((const uint8_t*)r + 0xB0 + (n - 5) * 8); }
 
 // ---- events (any thread -> sampler thread -> log) -------------------------
-enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8 };
+enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10 };
 enum D3DApi : uint16_t {
     API_CreateCommittedResource, API_CreatePlacedResource, API_CreateHeap,
     API_CreateCommittedResource1, API_CreateHeap1, API_CreateReservedResource,
@@ -114,10 +117,15 @@ void InstallStreamTableHooks();
 bool IsStreamHook(uint32_t id);
 const char* StreamHookName(uint32_t id);
 bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch);
-void StreamExit(uint32_t id, HookRegs* r, uint64_t* scratch, uint64_t start, uint64_t end);
+void StreamExit(uint32_t id, HookRegs* r, uint64_t* scratch, uint64_t start, uint64_t end, uint64_t ret = 1);
 void StreamPauseTick();                      // game thread, once per frame
 void StreamFrameWork(uint64_t ticks);        // game thread: how long UGameEngine::Tick took this frame
 void StreamCountersTake(uint64_t& deferred, uint64_t& forced);
+
+// ticks.cpp
+void InstallTickHooks();                     // game thread, first frame
+void TickFrameEnd(uint64_t work);            // game thread, end of UGameEngine::Tick
+void TickName(uint64_t key, char* out, size_t cap);
 
 // d3dhooks.cpp
 void InstallD3D12Hooks();                    // call after the game created its device
