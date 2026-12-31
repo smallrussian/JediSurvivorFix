@@ -39,7 +39,7 @@ Mostly 16.1 MB. In the recording: bursts at 12-23 s and 45-57 s. Destruction is 
 
 Not covered: 57-71 textures of 4096x4096 per flight are too big for the pool and get their own memory (319-648 ms, all threads).
 
-## Fix (0.7.9, KeepTextureMB = 512, live, 0 = stock) - effect in the game NOT measured yet
+## Fix (0.7.9, KeepTextureMB = 512, live, 0 = stock)
 - 1421f8968 (`jne next` before the destroy code) jumps to a stub that asks `jsfix_KeepTexture`. A kept block simply stays in its
   list; the game's take-slot code finds it there, so nothing had to change in 1422049a0.
 - The pool's clean-up 142206110 has exactly two callers. End of frame (call at 142215a90): after the game's clean-up, forget blocks
@@ -52,6 +52,18 @@ Not covered: 57-71 textures of 4096x4096 per flight are too big for the pool and
 - Cost: up to the limit in video memory.
 - Success in the flights: far fewer blocks made (D lines with the 142204590 path) in the two bursts, and shorter waits there.
 - Tested on the game's own code for returning and taking slots (test_poollimit): 20,000 random steps, limits, busy lists, shutdown.
+
+### Measured (20261231-135531, only KeepTextureMB differs; order Stock, JSFix, JSFix, Stock)
+| | 01_Stock | 01_JSFix | 02_JSFix | 02_Stock |
+|---|---|---|---|---|
+| frames >= 16.7 / 25 / 33 ms | 46 / 3 / 1 | 32 / 0 / 0 | 20 / 1 / 1 | 59 / 3 / 0 |
+| worst ms | 35.4 | 22.3 | 44.6 | 26.5 |
+| texture blocks made (ms, all threads) | 106 (707) | 42 (231) | 46 (257) | 84 (554) |
+| kept blocks used again / most kept | - | 53 / 387 MB | 47 / 298 MB | - |
+| waits for the render thread >= 5 ms | 39, 348 ms | 30, 229 ms | 31, 276 ms | 30, 237 ms |
+
+About half the blocks, fewer slow frames; two flights per mode, so the size of the gain is rough. The limit of 512 MB was never reached.
+The 44.6 ms frame (46.0 s, wait 35.9) has no creation or GPU work in it: unexplained.
 
 ## Tool note
 REA imports the exe with `-readOnly -deleteProject`: the analysis is only in memory, so its project folder cannot be copied (tried).

@@ -18,7 +18,7 @@ Everything here is about one exact file: `JediSurvivor.exe`, sha256
 | garbage collection | 03, 18 |
 | graphics memory: allocator limits, buffer blocks, texture blocks | 07, 08, 17, 24 |
 | render target pool / shadow maps | 14 |
-| render thread and RHI thread | 05, 24 |
+| render thread and RHI thread | 05, 24, 26 |
 | game thread, object ticks | 15, 20 |
 | random event check, gameplay tag lists | 22 |
 | ray tracing / skin cache crash | 23 |
