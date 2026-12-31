@@ -26,6 +26,7 @@ static std::atomic<uint64_t> s_frame{0};          // index of the frame in progr
 static uint64_t s_frameStart[kFrameRing];         // qpc at UGameEngine::Tick entry
 static std::atomic<DWORD> s_gameTid{0};
 uint64_t CurrentFrame() { return s_frame.load(std::memory_order_relaxed); }
+uint64_t FrameStart() { return s_frameStart[CurrentFrame() % kFrameRing]; }
 
 // ---------------------------------------------------------------- events
 struct EventSlot {
@@ -427,9 +428,12 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
         if (d.a[0]) Logf("GJ %llu %llu %c %.3f %.3f %llu\n", (unsigned long long)e.frame, d.a[1], d.a[2] ? 'h' : 'n', d.a[3] * g_qpcToUs / 1000, dur, d.a[4]);
         else Logf("GC %llu %.3f %.3f %llu %llu %llu %llu\n", (unsigned long long)e.frame, st, dur, d.a[4], d.a[1], d.a[2], d.a[3]);
         break;
-    case EV_GC:   // "W <frame> <ms level loading waited for it> <ms of that spent waiting for a calm frame> <this frame's work, ms> <median> <held frames>"
-        Logf("W %llu %.1f %.1f %.2f %.2f %llu\n", (unsigned long long)e.frame, dur, d.a[0] * g_qpcToUs / 1000, d.a[1] * g_qpcToUs / 1000,
-             d.a[2] * g_qpcToUs / 1000, d.a[3]);
+    case EV_GC:   // "W <frame> <ms level loading waited for it> <ms of that spent waiting for a calm frame> <this frame's work, ms> <median> <held frames> <levels prepared early> <ms of that> <frames held for that>"
+        Logf("W %llu %.1f %.1f %.2f %.2f %llu %llu %.2f %llu\n", (unsigned long long)e.frame, dur, d.a[0] * g_qpcToUs / 1000, d.a[1] * g_qpcToUs / 1000,
+             d.a[2] * g_qpcToUs / 1000, d.a[3], d.a[4], d.a[5] * g_qpcToUs / 1000, d.a[6]);
+        break;
+    case EV_FORGET:   // the file loader looked through the dead objects: "GN <frame> <start> <ms> <dead objects> <picked, 0 = not counted> <1 = GcFastForget>"
+        Logf("GN %llu %.3f %.3f %llu %llu %llu\n", (unsigned long long)e.frame, st, dur, d.a[0], d.a[1], d.a[2]);
         break;
     case EV_WAITLEVEL:   // an area the frozen game waits for: "V <frame> <ms since the freeze began> <level> <state> <wanted state> <ms since its loading began, -1 = not seen> <1 = no longer waited for>"
         Logf("V %llu %.1f %llx %d %d %.0f %llu\n", (unsigned long long)e.frame, dur, d.a[0], (int)d.a[1], (int)d.a[2],
@@ -459,8 +463,8 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
         Logf("J %llu %s:%s %.3f %llu %.3f\n", (unsigned long long)e.frame, cls, fn, d.a[2] * k, d.a[3], d.a[4] * k);
         break;
     }
-    case EV_SPAWNS:      // "Y <frame> <ms> <AI spawn requests queued before> <after>"
-        Logf("Y %llu %.3f %llu %llu\n", (unsigned long long)e.frame, dur, d.a[0], d.a[1]);
+    case EV_SPAWNS:      // "Y <frame> <ms> <AI spawn requests queued before> <after> <frames this burst was held so far>"
+        Logf("Y %llu %.3f %llu %llu %llu\n", (unsigned long long)e.frame, dur, d.a[0], d.a[1], d.a[2]);
         break;
     case EV_NIAGARA:
         Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,

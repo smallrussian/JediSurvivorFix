@@ -16,6 +16,7 @@ static EventData last;
 void EmitEvent(const EventData& e) { ++events; last = e; }
 void Logf(const char* fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 bool BuildMatches() { return false; }
+uint32_t PrepareUnloaded(uint8_t*, uint64_t) { return 0; }   // tested in test_unload.cpp
 static int doorsLogged = 0; void DoorsFreeze() { ++doorsLogged; }
 void StreamTestGc(const uint8_t* const* engine, const float* period, const uint8_t* pauseFlag);
 void StreamTestFreeze(volatile LONG* unloadFirst);

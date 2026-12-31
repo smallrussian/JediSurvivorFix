@@ -20,6 +20,7 @@ static bool s_textures = true;
 bool TextureKeepPatched() { return s_textures; }
 static bool s_marks = true;
 bool GcMarkPatched() { return s_marks; }
+static bool s_unload = true; bool UnloadPatched() { return s_unload; }
 static bool s_doorsOk = true; bool DoorsReady() { return s_doorsOk; }
 static bool s_limits = true;
 bool LoadLimitsReady() { return s_limits; }
@@ -103,6 +104,11 @@ int wmain(int argc, wchar_t** argv) {
     check("   unknown mode refused", g_cfg.gcMarkJobs == 1 && Ack().find("too large") != std::string::npos);
     s_marks = false; Request("id=a2o\nGcMarkJobs=2\n"); ControlPoll(); s_marks = true;
     check("   refused when not patched", g_cfg.gcMarkJobs == 1 && Ack().find("collection is not patched") != std::string::npos);
+    check("0.7.12 settings are stock by default", !Config().gcPrepareMs && !Config().gcFastForget && !Config().spawnWaitFrames);
+    Request("id=a2p\nGcPrepareMs=1\nGcFastForget=1\nSpawnWaitFrames=6\n"); ControlPoll();
+    check("   all three switch live", g_cfg.gcPrepareMs == 1 && g_cfg.gcFastForget && g_cfg.spawnWaitFrames == 6);
+    s_unload = false; Request("id=a2q\nGcFastForget=0\n"); ControlPoll(); s_unload = true;
+    check("   refused when not patched", g_cfg.gcFastForget && Ack().find("unloading of areas is not patched") != std::string::npos);
     Request("id=a2g\nGcMinPeriodMs=0\nGcCalmWaitMs=0\n"); ControlPoll();
     check("garbage collection settings switch live", g_cfg.gcMinPeriodMs == 0 && g_cfg.gcCalmWaitMs == 0 && Ack().find("GcMinPeriodMs=0\nGcCalmWaitMs=0\n") != std::string::npos);
     Request("id=a2d\nLoadAheadCm=0\n"); ControlPoll();

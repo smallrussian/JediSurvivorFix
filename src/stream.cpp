@@ -52,17 +52,42 @@ static constexpr int kWorkRing = 64;
 static uint64_t s_work[kWorkRing];                   // work of the last frames, qpc ticks (game thread only)
 static uint32_t s_workNum = 0;
 static struct { uint64_t firstAsk, held, heldFrames, lastFrame, asked, work, median; } s_gc;
+static struct { uint64_t levels, ticks, holds; } s_prep;    // levels prepared early for the collection being waited for (unload.cpp)
+static constexpr float kPrepareLead = 0.1f;          // start this many seconds before the collection is allowed
+static constexpr uint64_t kPrepareHolds = 8;         // never hold a collection longer than this many frames for it
 
 void StreamFrameWork(uint64_t ticks) { s_work[s_workNum++ % kWorkRing] = ticks; }
 
+// Prepares unloaded levels for the collection that was requested, within GcPrepareMs. false = nothing (left) to do.
+// Not during a streaming pause: then levels do move on, and the game runs the collection at once.
+static bool PrepareLevels(uint8_t* mgr) {
+    if (!g_cfg.gcPrepareMs || *s_pauseFlag || mgr[0x202] || *(const int32_t*)(mgr + 0xF0) <= 0) return false;
+    const uint64_t start = Qpc();
+    const uint32_t n = PrepareUnloaded(mgr, (uint64_t)(g_cfg.gcPrepareMs * 1000.0 / g_qpcToUs));
+    s_prep.levels += n;
+    s_prep.ticks += Qpc() - start;
+    return n != 0;
+}
+
+// Will a garbage collection run at the end of this frame? Known once it has been asked for in the frame before.
+bool CollectionDue() {
+    if (!s_gc.firstAsk || s_gc.lastFrame + 1 < CurrentFrame() || !s_engine || !*s_engine) return false;
+    return *(const float*)(*s_engine + 0xAB8) + 0.02f >= *s_gcPeriod;   // the engine adds this frame's time later on
+}
+bool StreamPaused() { return s_pauseFlag && *s_pauseFlag; }
+
 // true = not in this frame
-static bool HoldCollection(const uint8_t* mgr) {
+static bool HoldCollection(uint8_t* mgr) {
     if (*(const int32_t*)(mgr + 0x1F8) != 1) return false;           // only the end-of-frame request (GC phase 1)
     const uint64_t frame = CurrentFrame(), now = Qpc();
-    if (!s_gc.firstAsk || s_gc.lastFrame + 1 < frame) s_gc = {now, 0, 0, frame};   // a new request
+    if (!s_gc.firstAsk || s_gc.lastFrame + 1 < frame) { s_gc = {now, 0, 0, frame}; s_prep = {}; }   // a new request
     s_gc.lastFrame = frame;
     const uint8_t* engine = *s_engine;
-    if (!*s_pauseFlag && engine && *s_gcPeriod > *(const float*)(engine + 0xAB8)) return false;   // too early: the game says no itself
+    if (!*s_pauseFlag && engine && *s_gcPeriod > *(const float*)(engine + 0xAB8)) {   // too early: the game says no itself
+        if (*s_gcPeriod - *(const float*)(engine + 0xAB8) < kPrepareLead) PrepareLevels(mgr);
+        return false;
+    }
+    if (s_prep.holds < kPrepareHolds && PrepareLevels(mgr)) { ++s_prep.holds; return true; }   // the collection follows in a later frame
     uint64_t work = 0, median = 0;
     if (s_workNum >= kWorkRing) {
         uint64_t sorted[kWorkRing];
@@ -89,6 +114,7 @@ static void CollectionAnswer(bool collected) {     // the game can still refuse,
         d.start = s_gc.firstAsk;
         d.end = s_gc.asked;
         d.a[0] = s_gc.asked - s_gc.held; d.a[1] = s_gc.work; d.a[2] = s_gc.median; d.a[3] = s_gc.heldFrames;
+        d.a[4] = s_prep.levels; d.a[5] = s_prep.ticks; d.a[6] = s_prep.holds;
         EmitEvent(d);
         s_gc.firstAsk = 0;
     }
@@ -261,7 +287,7 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
     scratch[0] = 0; scratch[1] = 0; scratch[2] = 0;
     if (h.kind == 0) return false;
     if (h.kind == kPauseKind) { scratch[2] = r->rcx; scratch[3] = ((uint8_t*)r->rcx)[0x202]; return false; }
-    if (h.kind == kCollectKind) return HoldCollection((const uint8_t*)r->rcx);
+    if (h.kind == kCollectKind) return HoldCollection((uint8_t*)r->rcx);
     double deadline;
     memcpy(&deadline, r->xmm[1], sizeof deadline);
     uint8_t* level = LevelOf(r);

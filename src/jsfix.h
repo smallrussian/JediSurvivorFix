@@ -32,6 +32,9 @@ struct Config {
     uint32_t keepUploadMB      = 160;     // empty upload blocks kept for reuse (system memory); 0 = stock
     uint32_t keepBufferMB      = 64;      // same per pool of graphics card / read-back buffers; 0 = stock
     uint32_t keepTextureMB     = 512;     // empty texture blocks kept for reuse (video memory); 0 = stock
+    uint32_t gcPrepareMs       = 0;       // prepare unloaded levels before the collection, about this long per frame; 0 = stock
+    bool     gcFastForget      = false;   // read ahead while the file loader looks through the dead objects
+    uint32_t spawnWaitFrames   = 0;       // AI spawns wait for a calmer frame, at most this many frames per burst; 0 = stock
     uint32_t gcMarkJobs        = 0;       // helper jobs of a garbage collection: 0 = stock, 1 = higher-priority threads only, 2 = the same, at most cores - 1
     // streaming (stream.cpp)
     bool     streamHooks       = true;    // wrap streaming state tables (timing)
@@ -63,7 +66,7 @@ inline uint64_t RetAddr(const HookRegs* r) { return *(const uint64_t*)((const ui
 inline uint64_t StackArg(const HookRegs* r, int n /*5..12*/) { return *(const uint64_t*)((const uint8_t*)r + 0xB0 + (n - 5) * 8); }
 
 // ---- events (any thread -> sampler thread -> log) -------------------------
-enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10, EV_DOOR = 11, EV_TIMERS = 12, EV_SPAWNS = 13, EV_TEXBLOCK = 14, EV_GCMARK = 15 };
+enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10, EV_DOOR = 11, EV_TIMERS = 12, EV_SPAWNS = 13, EV_TEXBLOCK = 14, EV_GCMARK = 15, EV_FORGET = 16 };
 enum D3DApi : uint16_t {
     API_CreateCommittedResource, API_CreatePlacedResource, API_CreateHeap,
     API_CreateCommittedResource1, API_CreateHeap1, API_CreateReservedResource,
@@ -84,6 +87,7 @@ struct EventData {
 void EmitEvent(const EventData& e);     // lock-free, any thread
 void CountD3D(int api, uint64_t qpcTicks);  // per-frame call counters, any thread
 uint64_t CurrentFrame();
+uint64_t FrameStart();                  // game thread: when this frame's UGameEngine::Tick began
 
 // log
 void LogOpen();
@@ -121,6 +125,11 @@ bool TextureKeepPatched();
 bool ApplyGcMark(uintptr_t exeBase);          // DllMain; checks the bytes, false = nothing is touched
 bool GcMarkPatched();
 
+// unload.cpp
+bool ApplyUnloadFixes(uintptr_t exeBase);     // DllMain; checks the bytes, false = nothing is touched
+bool UnloadPatched();
+uint32_t PrepareUnloaded(uint8_t* manager, uint64_t budgetTicks);   // game thread, only while a collection is requested
+
 // fixes.cpp, replaced functions
 void* ReplacementFor(const char* hookName);  // nullptr = not replaced / disabled
 struct TagStats { uint64_t calls, sumDst, sumSrc, maxDst, qpc; };
@@ -134,6 +143,8 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch);
 void StreamExit(uint32_t id, HookRegs* r, uint64_t* scratch, uint64_t start, uint64_t end, uint64_t ret = 1);
 void StreamPauseTick();                      // game thread, once per frame
 void StreamFrameWork(uint64_t ticks);        // game thread: how long UGameEngine::Tick took this frame
+bool CollectionDue();                        // game thread: a garbage collection is expected at the end of this frame
+bool StreamPaused();                         // the game froze itself to load
 void StreamCountersTake(uint64_t& deferred, uint64_t& forced);
 
 // ticks.cpp

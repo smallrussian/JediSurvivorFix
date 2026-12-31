@@ -2,13 +2,14 @@
 # Builds and runs every offline test, in parallel. usage: PY=<python> bash test/run_all.sh   (after build.sh)
 cd "$(dirname "$0")/.."; export PATH=/c/msys64/ucrt64/bin:$PATH; PY=${PY:-python}
 EXE="${EXE:-J:/Games/jedi-survivor/SwGame/Binaries/Win64/JediSurvivor.exe}"; L=build/testlogs; mkdir -p $L build/waits; NAMES=""
-G="g++ -std=c++17 -O2 -static"; NOPROF="src/hook.cpp src/fixes.cpp src/gcmark.cpp src/d3dhooks.cpp src/stream.cpp src/ticks.cpp src/doors.cpp src/bursts.cpp src/control.cpp src/main.cpp src/proxy.cpp src/asm.S"
+G="g++ -std=c++17 -O2 -static"; NOPROF="src/hook.cpp src/fixes.cpp src/gcmark.cpp src/unload.cpp src/d3dhooks.cpp src/stream.cpp src/ticks.cpp src/doors.cpp src/bursts.cpp src/control.cpp src/main.cpp src/proxy.cpp src/asm.S"
 REST="src/profiler.cpp $NOPROF"; LIB="-lpsapi -lwinmm"
 t() { local n=$1; shift; NAMES="$NAMES $n"; echo "not finished" >$L/$n.rc; ( eval "$*" >$L/$n.log 2>&1; echo $? >$L/$n.rc ) & }
 t doors "$G test/test_doors.cpp -o build/test_doors.exe && build/test_doors.exe '$EXE'"
 t ticks "$G test/test_ticks.cpp -o build/test_ticks.exe && build/test_ticks.exe '$EXE'"
 t poollimit "$G test/test_poollimit.cpp src/fixes.cpp -o build/test_poollimit.exe && build/test_poollimit.exe '$EXE'"
 t gcmark "$G test/test_gcmark.cpp src/gcmark.cpp -o build/test_gcmark.exe && build/test_gcmark.exe '$EXE'"
+t unload "$G -DJSFIX_TEST test/test_unload.cpp src/unload.cpp src/stream.cpp -o build/test_unload.exe && build/test_unload.exe '$EXE'"
 t control "$G -municode test/test_control.cpp src/control.cpp -o build/test_control.exe && build/test_control.exe unit build/ctl && '$PY' test/test_bench.py EndToEnd"   # the flight test plays against test_control.exe
 t stream "$G -DJSFIX_TEST test/test_stream.cpp src/stream.cpp -o build/test_stream.exe && build/test_stream.exe"
 t wrapper "$G test/test_wrapper.cpp src/asm.S -o build/test_wrapper.exe && build/test_wrapper.exe"

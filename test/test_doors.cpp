@@ -8,6 +8,8 @@ void* jsfix_trampolines[kMaxWrappers];
 namespace jsfix {
 Config g_cfg; double g_qpcToUs = 1.0; uintptr_t g_exeBase = 0;
 static uint64_t frame = 10; uint64_t CurrentFrame() { return frame; }
+static uint64_t began = 0; uint64_t FrameStart() { return began; }
+static bool due = false, paused = false; bool CollectionDue() { return due; } bool StreamPaused() { return paused; }
 static std::vector<EventData> ev; void EmitEvent(const EventData& e) { ev.push_back(e); }
 static const char* names[] = {"Door_Distances", "Door_Distance", "TimerManager_Tick", "FindFunctionChecked", "AI_SpawnQueue"};
 int HookId(const char* n) { for (int i = 0; i < 5; ++i) if (!strcmp(n, names[i])) return i; return -1; }
@@ -88,6 +90,19 @@ int main(int, char** argv) {
     check("look-ups outside and short runs: nothing written", ev.empty());
     static uint8_t q[0x60]; *(int*)(q + 0x50) = 6; s_passed = true; jsfix_SpawnQueue(q, &s_obj);
     check("spawn queue: passed on, 6 before and 1 after", s_passed && ev.size() == 1 && ev[0].a[0] == 6 && ev[0].a[1] == 1);
+    // SpawnWaitFrames: did the queue run in a frame that reaches it lateUs after its start?
+    jsfix_trampolines[4] = (void*)+[](uint8_t* q, void*) { q[0x54] = 1; };
+    auto ran = [&](int queued, double lateUs) { ++frame; *(int*)(q + 0x50) = queued; q[0x54] = 0; began = Qpc() - (uint64_t)(lateUs / g_qpcToUs); jsfix_SpawnQueue(q, &s_obj); return q[0x54] == 1; };
+    frame = 1000; g_cfg.spawnWaitFrames = 0; due = true; for (int i = 0; i < 70; ++i) if (!ran(2, 3000 + i % 7 * 100)) s_passed = false;
+    check("spawns: 0 never waits", s_passed && ran(2, 20000));
+    g_cfg.spawnWaitFrames = 3; due = false;
+    check("spawns: usual frame runs, late frame waits", ran(2, 3500) && !ran(2, 6000) && ran(2, 3500));
+    check("spawns: waits for a collection, 3 frames per burst in all", (due = true, !ran(2, 3000)) && !ran(2, 3000) && ran(2, 3000) && ran(2, 6000));
+    check("spawns: empty queue starts a new burst", ran(0, 3000) && !ran(1, 3000));
+    ran(0, 3000); paused = true; check("spawns: never waits while the game loads", ran(1, 9000)); paused = false;
+    for (int i = 0; i < 3; ++i) ran(1, 3000);
+    const bool used = ran(1, 3000); frame += 130; check("spawns: queue that never empties may wait again later", used && !ran(1, 3000));
+    due = false; g_cfg.spawnWaitFrames = 0; jsfix_trampolines[4] = (void*)Queue;
 
     uint64_t t = Qpc(); for (int i = 0; i < 1000000; ++i) jsfix_FindFunctionChecked(obj, 5);
     printf("cost per look-up: %.1f ns\n", (Qpc() - t) * g_qpcToUs / 1000);

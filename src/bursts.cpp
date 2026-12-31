@@ -1,4 +1,4 @@
-// Naming the two bursts of slow game logic (v0.7.6, re/notes/21). Logging only, nothing is changed.
+// Naming the two bursts of slow game logic (v0.7.6, re/notes/21), and SpawnWaitFrames (v0.7.12).
 //
 //   J  the world's timers (0x1439EDD90): which script functions ran and how long. The game looks a timer's function up by
 //      name (UObject::FindFunctionChecked, 0x141F36840) right before it calls it, so the time until the next look-up
@@ -6,6 +6,7 @@
 //   Y  the AI spawner's queue (0x140FDA270): requests done in one frame. Each single spawn is an "E ... AI_Spawn" line.
 #include "jsfix.h"
 #include <algorithm>
+#include <cstring>
 
 namespace jsfix {
 
@@ -71,9 +72,37 @@ extern "C" void jsfix_TimerTick(void* timers, float dt) {
     }
 }
 
+// SpawnWaitFrames: a queue that is not run keeps its requests, the game runs it again in the next frame (re/notes/28).
+// Held when a garbage collection is due at the end of this frame, or when the frame got here kLateUs later than usual.
+static constexpr double kLateUs = 1500;
+static constexpr uint32_t kReach = 64;             // frames the usual time is taken from
+static constexpr uint64_t kNewBurst = 120;         // a queue that never empties may be held again after this many frames
+static uint64_t s_reach[kReach];                   // how long after the start of the frame the queue was reached
+static uint32_t s_reachNum = 0;
+static struct { uint32_t frames; uint64_t last; } s_held;
+
+static bool HoldSpawns(int32_t queued, uint64_t now) {
+    const uint64_t frame = CurrentFrame(), began = FrameStart(), reached = now > began ? now - began : 0;
+    uint64_t usual = ~0ull;
+    if (queued > 0 && s_reachNum >= kReach) {
+        uint64_t sorted[kReach];
+        memcpy(sorted, s_reach, sizeof sorted);
+        std::nth_element(sorted, sorted + kReach / 2, sorted + kReach);
+        usual = sorted[kReach / 2];
+    }
+    s_reach[s_reachNum++ % kReach] = reached;
+    if (queued <= 0 || frame - s_held.last > kNewBurst) s_held.frames = 0;
+    if (queued <= 0 || s_held.frames >= g_cfg.spawnWaitFrames || StreamPaused()) return false;
+    if (!CollectionDue() && (usual == ~0ull || (reached - (double)usual) * g_qpcToUs < kLateUs)) return false;
+    ++s_held.frames;
+    s_held.last = frame;
+    return true;
+}
+
 extern "C" void jsfix_SpawnQueue(uint8_t* queue, void* director) {
     static const int id = HookId("AI_SpawnQueue");
     const int32_t before = *(const int32_t*)(queue + 0x50);
+    if (HoldSpawns(before, Qpc())) return;
     const uint64_t start = Qpc();
     ((void (*)(uint8_t*, void*))jsfix_trampolines[id])(queue, director);
     const uint64_t end = Qpc();
@@ -81,7 +110,7 @@ extern "C" void jsfix_SpawnQueue(uint8_t* queue, void* director) {
     EventData d;
     d.type = EV_SPAWNS;
     d.start = start; d.end = end;
-    d.a[0] = (uint32_t)before; d.a[1] = *(const uint32_t*)(queue + 0x50);
+    d.a[0] = (uint32_t)before; d.a[1] = *(const uint32_t*)(queue + 0x50); d.a[2] = s_held.frames;
     EmitEvent(d);
 }
 

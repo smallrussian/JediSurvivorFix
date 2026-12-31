@@ -27,3 +27,13 @@ About half of it is 141dbd3b0: one thread reads the header of every dead object.
 Average per collection: step 1 0.6 ms, step 2 0.95 ms (0.44 of it 141dbd3b0). In the long ones up to about 3 ms each.
 Of 25 slow frames with a collection, below 16.7 ms: without step 1: 5. Without step 1 and half of step 2: 10. This is less than the "15 of 21"
 in note 27, which assumed that 2 ms could be saved in every collection.
+
+## Built in 0.7.12 (all off by default until flown)
+- `GcPrepareMs=1` (src/unload.cpp, stream.cpp `HoldCollection`): from 0.1 s before the collection is allowed, about 1 ms of levels per frame, one
+  level at a time. Asked for late: the collection is held at most 8 frames. The listener's answer is kept, so the game's delegates still run.
+- `GcFastForget=1`: reads ahead, then hands the game's own 141dbd3b0 only the objects it would pick. Test on 60000 made-up objects not in the
+  cache: same lists, 0.66 -> 0.44 ms. That is a third of this part, so clearly less than the "half of step 2" assumed above.
+- `SpawnWaitFrames=6` (bursts.cpp, note 28): the AI spawn queue waits when a collection is due at the end of the frame or the frame reaches the queue
+  1.5 ms later than usual; at most this many frames per burst. Two spawns in one frame are still possible.
+- Log: `W` got `<levels prepared early> <ms> <frames held for that>`; new `GN <frame> <start> <ms> <dead objects> <picked> <fast>`; `Y` got
+  `<frames held>`.

@@ -27,7 +27,7 @@ except ImportError:
     sys.exit("error: bench/ is empty. Run: git submodule update --init")
 
 RESULTS = ROOT / "bench-results"
-STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,LoadAheadCm=0,FastTagLists=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0,KeepTextureMB=0,GcMarkJobs=0"
+STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,LoadAheadCm=0,FastTagLists=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0,KeepTextureMB=0,GcMarkJobs=0,GcPrepareMs=0,GcFastForget=0,SpawnWaitFrames=0"
 Err = sb.BenchError
 
 # Before each flight the game mod takes the player back along the route (tools/ue4ss-mod/main.lua): allow time for it.
