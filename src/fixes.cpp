@@ -319,6 +319,85 @@ void LoadLimitsPoll() {
     }
 }
 
+// FIX 6: keep empty buffer blocks for reuse (re/notes/17)
+// ------------------------------------------------------------
+// The D3D12 buffer pools hand out pieces of 16 MB blocks. FD3D12MultiBuddyAllocator::CleanUpAllocations (exe
+// 0x142205ED0, end of every frame) destroys any block that has been empty for 2 frames, and the next burst of loading
+// makes it again, up to 15 ms each. Its loop holds the pool's lock and ends, per empty block, with
+//     cmp rdx, r13        // last used + lag  vs  last finished frame
+//     ja  next            // too recent: leave it
+// which becomes a jump to a stub that also asks jsfix_KeepBlock. Limits are MB of empty blocks per pool, 0 = stock.
+static constexpr uint32_t kBlockLoop = 0x2205FC3;       // cmp eax, 1 (block is empty?): start of the checked bytes
+static constexpr uint32_t kBlockSite = 0x2205FD6;       // the 9 bytes that are replaced
+static constexpr uint32_t kBlockDestroy = 0x2205FDF;    // expects rcx = block
+static constexpr uint32_t kBlockNext = 0x22060AD;
+static const uint8_t kBlockBytes[28] = {0x83, 0xF8, 0x01, 0x0F, 0x85, 0xE1, 0, 0, 0,       // cmp eax,1 / jne next
+                                        0x48, 0x8B, 0x91, 0xA0, 0, 0, 0, 0x48, 0x03, 0xD3,  // rdx = block->LastUsed + lag
+                                        0x49, 0x3B, 0xD5, 0x0F, 0x87, 0xCE, 0, 0, 0};       // cmp rdx,r13 / ja next
+static bool s_blocksPatched = false;
+
+static bool BlockIsEmpty(const uint8_t* b) {            // the game's own test: one free piece of the largest size
+    const uint8_t* top = *(uint8_t* const*)(b + 0x90) + (intptr_t)*(const int32_t*)(b + 0xA8) * 0x50;
+    return *(const int32_t*)(top + 8) - *(const int32_t*)(top + 0x34) == 1;
+}
+
+// Called with the pool's lock held, for a block the game is about to destroy. Nonzero = keep it.
+extern "C" int jsfix_KeepBlock(const uint8_t* block, const uint8_t* pool, uint64_t lag) {
+    const int32_t heap = *(const int32_t*)(pool + 0x10);          // D3D12_HEAP_TYPE
+    const bool upload = heap == 2;
+    const uint64_t limit = (uint64_t)(upload ? g_cfg.keepUploadMB : g_cfg.keepBufferMB) << 20;
+    auto* const* blocks = *(const uint8_t* const* const*)(pool + 0x70);
+    const int32_t num = *(const int32_t*)(pool + 0x78);
+    uint64_t empty = 0;                                           // bytes, this block included
+    for (int32_t i = 0; i < num; ++i)
+        if (BlockIsEmpty(blocks[i])) empty += *(const uint32_t*)(blocks[i] + 0x60);
+    // Lag 0 on other pools is the device shutting down; on the upload pool it is only a busy moment.
+    if (empty <= limit && (lag || upload)) return 1;
+    const uint32_t size = *(const uint32_t*)(block + 0x60);
+    EventData e;
+    e.type = EV_BLOCK;
+    e.start = e.end = Qpc();
+    e.a[0] = (uint64_t)heap; e.a[1] = size >> 10; e.a[2] = (empty - size) >> 10; e.a[3] = lag;
+    EmitEvent(e);
+    return 0;
+}
+
+bool BlockKeepPatched() { return s_blocksPatched; }
+
+bool ApplyBlockKeepFix(uintptr_t exeBase) {
+    auto* site = (uint8_t*)(exeBase + kBlockSite);
+    uint8_t* stub = memcmp((void*)(exeBase + kBlockLoop), kBlockBytes, sizeof kBlockBytes) ? nullptr : AllocNear(exeBase, 0x1000);
+    if (!stub) { Logf("fix: KeepBlocks SKIPPED\n"); return false; }
+    uint8_t* p = stub;
+    auto put = [&](std::initializer_list<uint8_t> op) { for (uint8_t b : op) *p++ = b; };
+    auto put64 = [&](uint64_t v) { memcpy(p, &v, 8); p += 8; };
+    put({0x49, 0x3B, 0xD5, 0x77, 0});                             // cmp rdx, r13 / ja skip
+    uint8_t* ja = p - 1;
+    put({0x48, 0x8D, 0x56, 0x90, 0x49, 0x89, 0xD8, 0x48, 0xB8});  // lea rdx,[rsi-70h] (pool) / mov r8,rbx (lag) / mov rax,imm64
+    put64((uint64_t)&jsfix_KeepBlock);
+    put({0xFF, 0xD0, 0x85, 0xC0, 0x75, 0});                       // call rax / test eax,eax / jnz skip
+    uint8_t* jnz = p - 1;
+    put({0x48, 0x8B, 0x06, 0x49, 0x8B, 0x0C, 0x06});              // rcx = pool->blocks[i], as the loop loaded it
+    put({0xFF, 0x25, 0, 0, 0, 0});                                // jmp destroy
+    put64(exeBase + kBlockDestroy);
+    *ja = (uint8_t)(p - (ja + 1));
+    *jnz = (uint8_t)(p - (jnz + 1));
+    put({0xFF, 0x25, 0, 0, 0, 0});                                // skip: jmp next
+    put64(exeBase + kBlockNext);
+
+    DWORD old;
+    if (!VirtualProtect(site, 9, PAGE_EXECUTE_READWRITE, &old)) return false;
+    uint8_t patch[9] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90};
+    const int32_t rel = (int32_t)(stub - (site + 5));
+    memcpy(patch + 1, &rel, 4);
+    memcpy(site, patch, sizeof patch);
+    VirtualProtect(site, 9, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), site, sizeof patch);
+    s_blocksPatched = true;
+    Logf("fix: KeepBlocks           upload %u MB, buffers %u MB per pool\n", g_cfg.keepUploadMB, g_cfg.keepBufferMB);
+    return true;
+}
+
 void FixesInit(uintptr_t exeBase) {
     s_resizeTo = (ResizeToFn)(exeBase + 0xABA260);
 }

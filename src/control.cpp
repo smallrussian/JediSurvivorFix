@@ -21,7 +21,7 @@ static char s_logName[64];
 static Config s_ini;                 // as loaded from JSFix.ini
 static bool s_ready = false, s_active = false;
 
-struct Live { const char* key; bool Config::*b; uint32_t Config::*u; uint32_t max; bool needsStream; bool needsPool = false; bool needsLimits = false; };
+struct Live { const char* key; bool Config::*b; uint32_t Config::*u; uint32_t max; bool needsStream; bool needsPool = false; bool needsLimits = false; bool needsBlocks = false; };
 static const Live kLive[] = {
     {"EnforceDeadline",   &Config::enforceDeadline, nullptr, 1, true},
     {"MaxDeferFrames",    nullptr, &Config::maxDeferFrames, 1000, true},
@@ -29,6 +29,8 @@ static const Live kLive[] = {
     {"PauseBudgetMs",     nullptr, &Config::pauseBudgetMs, 500, false, false, true},
     {"EndPlayBatch",      nullptr, &Config::endPlayBatch, 100, false, false, true},
     {"RenderTargetPoolMB", nullptr, &Config::renderTargetPoolMB, 4000, false, true},
+    {"KeepUploadMB",      nullptr, &Config::keepUploadMB, 1024, false, false, false, true},
+    {"KeepBufferMB",      nullptr, &Config::keepBufferMB, 1024, false, false, false, true},
     {"SampleIntervalUs",  nullptr, &Config::sampleIntervalUs, 1000000, false},
     {"HitchThresholdMs",  nullptr, &Config::hitchThresholdMs, 10000, false},
 };
@@ -86,15 +88,16 @@ void ControlPoll() {
         else if (hit->needsStream && !g_cfg.streamHooks) snprintf(error, sizeof error, "%.40s needs TimeStates=1 in JSFix.ini", line);
         else if (hit->needsPool && !RenderPoolPatched()) snprintf(error, sizeof error, "%.40s: the render target pool is not patched", line);
         else if (hit->needsLimits && !LoadLimitsReady()) snprintf(error, sizeof error, "%.40s: the level loading limits are not patched", line);
+        else if (hit->needsBlocks && !BlockKeepPatched()) snprintf(error, sizeof error, "%.40s: the buffer block clean-up is not patched", line);
         else if (hit->b) c.*hit->b = v != 0;
         else c.*hit->u = (uint32_t)v;
     }
     if (!error[0]) {
         Apply(release ? s_ini : c);
         s_active = !release;
-        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u end_play_batch=%u render_pool_mb=%u sample_us=%u threshold_ms=%u%s\n",
+        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u end_play_batch=%u render_pool_mb=%u keep_upload_mb=%u keep_buffer_mb=%u sample_us=%u threshold_ms=%u%s\n",
              (unsigned long long)CurrentFrame(), id, g_cfg.enforceDeadline, g_cfg.maxDeferFrames, g_cfg.maxComponentBatch,
-             g_cfg.pauseBudgetMs, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB,
+             g_cfg.pauseBudgetMs, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB, g_cfg.keepUploadMB, g_cfg.keepBufferMB,
              g_cfg.sampleIntervalUs, g_cfg.hitchThresholdMs, release ? " released" : "");
     }
     LogFlush();

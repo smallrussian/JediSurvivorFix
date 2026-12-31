@@ -14,6 +14,8 @@ static FILE* s_out = nullptr;
 uint64_t CurrentFrame() { return s_frame; }
 void Logf(const char* fmt, ...) { if (!s_out) return; va_list ap; va_start(ap, fmt); vfprintf(s_out, fmt, ap); va_end(ap); }
 bool RenderPoolPatched() { return true; }
+static bool s_blocks = true;
+bool BlockKeepPatched() { return s_blocks; }
 static bool s_limits = true;
 bool LoadLimitsReady() { return s_limits; }
 void LogFlush() { if (s_out) fflush(s_out); }
@@ -76,6 +78,12 @@ int wmain(int argc, wchar_t** argv) {
     check("next request starts from the ini values", g_cfg.enforceDeadline && g_cfg.maxComponentBatch == 4 && g_cfg.maxDeferFrames == 7);
     Request("id=a2b\nRenderTargetPoolMB=0\n"); ControlPoll();
     check("render pool limit switches live", g_cfg.renderTargetPoolMB == 0 && Ack().find("RenderTargetPoolMB=0\n") != std::string::npos);
+    Request("id=a2e\nKeepUploadMB=0\nKeepBufferMB=32\n"); ControlPoll();
+    check("kept blocks switch live", g_cfg.keepUploadMB == 0 && g_cfg.keepBufferMB == 32 && Ack().find("KeepUploadMB=0\nKeepBufferMB=32\n") != std::string::npos);
+    s_blocks = false;
+    Request("id=a2f\nKeepUploadMB=16\n"); ControlPoll();
+    check("block clean-up not patched: refused", g_cfg.keepUploadMB == 0 && Ack().find("is not patched") != std::string::npos);
+    s_blocks = true;
     Request("id=a2c\nPauseBudgetMs=0\nEndPlayBatch=0\n"); ControlPoll();
     check("level loading limits switch live", g_cfg.pauseBudgetMs == 0 && g_cfg.endPlayBatch == 0 && Ack().find("PauseBudgetMs=0\nEndPlayBatch=0\n") != std::string::npos);
     s_limits = false;

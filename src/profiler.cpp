@@ -373,6 +373,9 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
     case EV_PAUSE:   // written when it ends: "U <last frame> <first frame> <start, ms relative to the last frame> <ms>"
         Logf("U %llu %llu %.3f %.3f\n", (unsigned long long)e.frame, d.a[0], st, dur);
         break;
+    case EV_BLOCK:   // empty buffer block destroyed: "B <frame> <thread> <ms> <heap type> <KB> <empty KB left in its pool> <lag>"
+        Logf("B %llu %s %.3f %llu %llu %llu %llu\n", (unsigned long long)e.frame, thr, st, d.a[0], d.a[1], d.a[2], d.a[3]);
+        break;
     case EV_NIAGARA:
         Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,
              d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.a[6], d.a[7], d.a[8], d.a[9], (unsigned)d.hr, stack);

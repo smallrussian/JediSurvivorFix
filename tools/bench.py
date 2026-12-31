@@ -26,7 +26,7 @@ except ImportError:
     sys.exit("error: bench/ is empty. Run: git submodule update --init")
 
 RESULTS = ROOT / "bench-results"
-STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,EndPlayBatch=0,RenderTargetPoolMB=0"
+STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
 Err = sb.BenchError
 
 
@@ -163,6 +163,9 @@ def parse(lines):
                 spans[f]["tags"].append((0.0, float(p[6])))
             elif p[0] == "Z":
                 frames.setdefault(f, {})["deferred"] = int(p[2])
+            elif p[0] == "B":     # an empty buffer block was destroyed
+                v = frames.setdefault(f, {})
+                v["blocks"] = v.get("blocks", 0) + 1
             elif p[0] == "U":     # the game froze the world to load a level; logged in the frame where it ended
                 frames.setdefault(f, {}).update(pause=float(p[4]), pause_frames=f - int(p[2]) + 1)
         except (IndexError, ValueError):
@@ -196,6 +199,7 @@ PER_MIN = (("wait", "Game thread waiting for the render thread, ms/min"),
            ("streaming", "Adding or removing levels, ms/min"),
            ("pause", "World frozen by the game to load levels, ms/min"),
            ("gc", "Garbage collection, ms/min"),
+           ("blocks", "Empty memory blocks deleted, per min"),
            ("deferred", "Level steps deferred, per min"))
 
 

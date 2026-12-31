@@ -20,7 +20,7 @@ While paused, `Tick` (`14389c060`) sets the world streaming budget to `rs.stream
 Removing a level calls EndPlay on **100 actors between deadline checks** (`14389de90`, `and r12d, 0x64` at 14389DEE7).
 One 12.4-12.7 ms step near 49.5 s with the normal budget active, in two of three recordings.
 
-## Fix (v0.7.2, not yet run in the game)
+## Fix (v0.7.2)
 1. `PauseBudgetMs=6`: written to the float at 0x14650D358, re-applied 5x/s, stock value restored with 0. `SetBudget`
    (`1438b8e90`) only raises a budget, so the cap cannot go below the normal one. Async loading shares this budget.
 2. `EndPlayBatch=10`: the immediate at 0x14389DEEA (one byte, live).
@@ -34,6 +34,19 @@ Checks: `test_poollimit` (real exe), `test_stream`, `test_streamtables` (real ex
 Success: no 50-70 ms frame near 18.6 s and 49.3 s. Compare `U` durations against stock too: if the pause grows clearly, raise PauseBudgetMs.
 
 This spreads the spikes. It does not remove the pause itself: 26-178 paused ticks per affected flight.
+
+## Result (2026-12-30, `20261230-212039_v0.7.2-loading`, order off / on / on / off, only these two settings differ)
+| | off 1 | off 2 | on 1 | on 2 |
+|---|---|---|---|---|
+| worst frame inside the freeze at 18.6 s, ms | 70 | 44 | 14 | 17 |
+| freeze length, ms | 273 | 346 | 490 | 387 |
+| frames >= 16.7 ms / >= 25 ms, whole flight | 57 / 6 | 44 / 11 | 54 / 7 | 30 / 1 |
+| fps / 1% low | 119.7 / 47.8 | 122.2 / 51.4 | 109.1 / 48.2 | 119.7 / 57.0 |
+
+The long frames inside the freeze are gone; the freeze lasts about 0.13 s longer on average (two flights each, so rough).
+Whole-flight numbers overlap between off and on. Disassembly scripts ran on the same PC during at least the
+"on 1" flight, which may have lowered its fps. No pause happened near 49.3 s in any of the four, so that spot is untested.
+The 76 ms frame at 20.6 s in "on 1" is one 16 MB block creation (75 ms, render thread): note 17, not this fix.
 
 ## Open
 Why the needed levels are requested so late. Not known: when the request is made, and how much of the wait is disk loading.
