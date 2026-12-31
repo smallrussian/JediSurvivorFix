@@ -85,6 +85,8 @@ static void LoadConfig() {
     g_cfg.enforceDeadline  = I(L"Streaming", L"EnforceDeadline", g_cfg.enforceDeadline) != 0;
     g_cfg.maxDeferFrames   = I(L"Streaming", L"MaxDeferFrames", g_cfg.maxDeferFrames);
     g_cfg.maxComponentBatch = I(L"Streaming", L"MaxComponentBatch", g_cfg.maxComponentBatch);
+    g_cfg.pauseBudgetMs    = I(L"Streaming", L"PauseBudgetMs", g_cfg.pauseBudgetMs);
+    g_cfg.endPlayBatch     = I(L"Streaming", L"EndPlayBatch", g_cfg.endPlayBatch);
     g_cfg.abTest           = I(L"Streaming", L"ABTest", g_cfg.abTest) != 0;
     g_cfg.abBlockSeconds   = I(L"Streaming", L"ABBlockSeconds", g_cfg.abBlockSeconds);
     g_cfg.abStartDelaySeconds = I(L"Streaming", L"ABStartDelaySeconds", g_cfg.abStartDelaySeconds);
@@ -112,14 +114,14 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         LoadConfig();
         FixesInit(g_exeBase);
         LogOpen();
-        Logf("JSFix 0.7.1  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("JSFix 0.7.2  exe base %llx\n", (unsigned long long)g_exeBase);
         Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d d3d12=%d d3d_min_us=%u niagara=%d\n",
              g_cfg.hitchThresholdMs, g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs,
              g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags, g_cfg.d3d12Hooks, g_cfg.d3dMinUs, g_cfg.niagaraHook);
         // Patch now: we run during process start-up before any game code,
         // so no thread can be executing the bytes we overwrite.
         if (g_cfg.hooksEnabled) InstallHooks();
-        if (BuildMatches()) { ApplyAllocatorFixes(g_exeBase); ApplyRenderPoolFix(g_exeBase); }
+        if (BuildMatches()) { ApplyAllocatorFixes(g_exeBase); ApplyRenderPoolFix(g_exeBase); if (InitLoadLimits(g_exeBase)) LoadLimitsPoll(); }
         ControlInit(s_logDir, s_logName);
         if (g_cfg.profilerEnabled) ProfilerStart();
         LogFlush();

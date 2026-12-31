@@ -26,7 +26,7 @@ except ImportError:
     sys.exit("error: bench/ is empty. Run: git submodule update --init")
 
 RESULTS = ROOT / "bench-results"
-STOCK = "EnforceDeadline=0,MaxComponentBatch=0,RenderTargetPoolMB=0"
+STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,EndPlayBatch=0,RenderTargetPoolMB=0"
 Err = sb.BenchError
 
 
@@ -141,7 +141,7 @@ def union_ms(spans):
 
 
 def parse(lines):
-    """{frame: {start, ms, <cause>: ms, wait, deferred}} from JSFix log lines."""
+    """{frame: {start, ms, <cause>: ms, wait, deferred, pause, pause_frames}} from JSFix log lines."""
     frames, spans = {}, collections.defaultdict(lambda: collections.defaultdict(list))
     for line in lines:
         p = line.split("|")[0].split()
@@ -163,6 +163,8 @@ def parse(lines):
                 spans[f]["tags"].append((0.0, float(p[6])))
             elif p[0] == "Z":
                 frames.setdefault(f, {})["deferred"] = int(p[2])
+            elif p[0] == "U":     # the game froze the world to load a level; logged in the frame where it ended
+                frames.setdefault(f, {}).update(pause=float(p[4]), pause_frames=f - int(p[2]) + 1)
         except (IndexError, ValueError):
             continue
     for f, kinds in spans.items():
@@ -192,6 +194,7 @@ def explain(frames, t_ms, ms):
 PER_MIN = (("wait", "Game thread waiting for the render thread, ms/min"),
            ("resource", "Render thread creating D3D12 resources, ms/min"),
            ("streaming", "Adding or removing levels, ms/min"),
+           ("pause", "World frozen by the game to load levels, ms/min"),
            ("gc", "Garbage collection, ms/min"),
            ("deferred", "Level steps deferred, per min"))
 
@@ -234,7 +237,9 @@ def fly(ctx, name, values, profiled, stacks_from_ms=16):
     else:
         frames = [((v["start"] - began) / 1000, v["ms"], None) for _, v in sorted(eng.items())]
     problems = []
-    if paused:
+    pauses = [v for v in eng.values() if "pause" in v]
+    # The game freezes the world itself to load levels: part of the result. Any other pause spoils the flight.
+    if paused > sum(v["pause_frames"] + 1 for v in pauses):
         problems.append("game was paused")
     if len(frames) < 0.8 * ticks or len(frames) < 100:
         problems.append("frames are missing from the capture")
@@ -249,6 +254,7 @@ def fly(ctx, name, values, profiled, stacks_from_ms=16):
         rec["causes"].append({"t": t, "ms": ms, "cause": cause, "cause_ms": round(cost, 1), "frame": frame})
     s = rec["stats"]
     print(f"  {name:22s} " + (f"{s['avg_fps']:6.1f} fps, 1% low {s['low1_fps']:6.1f}, {len(s['hitches']):3d} hitches" if s else "no frames")
+          + (f", {len(pauses)} loading freezes ({sum(v['pause'] for v in pauses) / 1000:.2f} s)" if pauses else "")
           + (f"  INVALID: {', '.join(problems)}" if problems else ""), flush=True)
     return rec
 
@@ -358,7 +364,8 @@ def paired(docs):
     getters = [("Average FPS", lambda r: r["stats"]["avg_fps"]), ("1% low FPS", lambda r: r["stats"]["low1_fps"]),
                ("0.1% low FPS", lambda r: r["stats"]["low01_fps"]), ("Worst frame, ms", lambda r: r["stats"]["worst_ms"]),
                ("Hitches", lambda r: len(r["stats"]["hitches"]))]
-    getters += [(label, lambda r, k=k: r["engine"][k]) for k, label in PER_MIN]
+    getters += [(label, lambda r, k=k: r["engine"][k]) for k, label in PER_MIN
+                if all(k in r["engine"] for d in docs for r in d["runs"])]   # older results lack newer measurements
     out = []
     for name, get in getters:
         s, j = ([get(by[m][n]) for n in common] for m in ("Stock", "JSFix"))

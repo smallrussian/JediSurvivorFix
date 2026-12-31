@@ -20,10 +20,18 @@ While paused, `Tick` (`14389c060`) sets the world streaming budget to `rs.stream
 Removing a level calls EndPlay on **100 actors between deadline checks** (`14389de90`, `and r12d, 0x64` at 14389DEE7).
 One 12.4-12.7 ms step near 49.5 s with the normal budget active, in two of three recordings.
 
-## Proposed fix (not built)
-1. `PauseBudgetMs`: write a smaller value (start with 6) to 0x14650D358. The pause may last some frames longer.
-2. EndPlay chunk 100 -> 10 (one byte).
-3. Log pause start and end, and stop marking flights invalid for these pauses.
+## Fix (v0.7.2, not yet run in the game)
+1. `PauseBudgetMs=6`: written to the float at 0x14650D358, re-applied 5x/s, stock value restored with 0. `SetBudget`
+   (`1438b8e90`) only raises a budget, so the cap cannot go below the normal one. Async loading shares this budget.
+2. `EndPlayBatch=10`: the immediate at 0x14389DEEA (one byte, live).
+3. Pauses are timed through manager vtable slot 0x145A77070 and logged when they end:
+   `U <last frame> <first frame> <start, ms relative to the last frame> <duration ms>`.
+   `bench.py` reports them as loading freezes and only rejects a flight for paused ticks they do not explain.
+
+Both settings can be switched between flights; the bench "Stock" mode sets both to 0.
+Checks: `test_poollimit` (real exe), `test_stream`, `test_streamtables` (real exe), `test_control`, `test_bench.py`.
+
+Success: no 50-70 ms frame near 18.6 s and 49.3 s. Compare `U` durations against stock too: if the pause grows clearly, raise PauseBudgetMs.
 
 This spreads the spikes. It does not remove the pause itself: 26-178 paused ticks per affected flight.
 

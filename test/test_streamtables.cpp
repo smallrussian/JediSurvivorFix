@@ -14,9 +14,18 @@ int main(int argc, char** argv) {
         {0x6A62F10 + 8 * 1, 0x14389ECC0}, {0x6A62F10 + 8 * 9, 0x14389E6F0}, {0x6A62F10 + 8 * 19, 0x14388CAD0},
         {0x6A63020 + 8 * 4, 0x14389D990}, {0x6A63020 + 8 * 7, 0x14389D5E0}, {0x6A62F10 + 8 * 3, 0x1453CC820 /* not code */}};
     for (auto& e : fill) *(uint64_t*)(jsfix::g_exeBase + e.rva) = e.va - 0x140000000 + jsfix::g_exeBase;
+    auto* pause = (uint64_t*)(jsfix::g_exeBase + 0x5A77070);   // vtable slot, relocated by the loader or not
+    printf("BeginPause slot holds %llx\n", (unsigned long long)(*pause - jsfix::g_exeBase));
     jsfix::InstallStreamTableHooks();
     jsfix::LogFlush();
     int fails = 0;
+    {
+        int id = -1;
+        for (int i = 16; i < 64; ++i) if (jsfix_wrappers[i] == *(void**)pause) id = i;
+        bool ok = id >= 0 && (uint64_t)jsfix_trampolines[id] == 0x3895570 + jsfix::g_exeBase;
+        printf("BeginPause slot -> %s %s\n", id >= 0 ? jsfix::HookName(id) : "(unchanged)", ok ? "OK" : "FAIL");
+        fails += !ok;
+    }
     for (auto& e : fill) {
         void* now = *(void**)(jsfix::g_exeBase + e.rva);
         int id = -1;

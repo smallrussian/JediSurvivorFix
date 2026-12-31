@@ -12,7 +12,8 @@ uintptr_t g_exeBase = 0;
 static uint64_t frame = 1;
 uint64_t CurrentFrame() { return frame; }
 static int events = 0;
-void EmitEvent(const EventData&) { ++events; }
+static EventData last;
+void EmitEvent(const EventData& e) { ++events; last = e; }
 void Logf(const char* fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 bool BuildMatches() { return false; }
 void StreamTestInit(double* spc, double* start, double bias, uint32_t id, int kind, int index);
@@ -82,6 +83,26 @@ int main() {
     Enter(22, past, sc);
     check("batch already below cap: untouched", *(int32_t*)(manager + 0x1E8) == 2);
     StreamExit(22, &r, sc, 0, 1);
+    // streaming pause: BeginPause(manager) sets +0x202; the end is noticed at the next frame
+    StreamTestInit(&spc, &startTime, 0.0, 23, 3, 0);
+    static void* vt[4];
+    *(void***)manager = vt;
+    HookRegs p{}; p.rcx = (uint64_t)manager;
+    events = 0; manager[0x202] = 0; frame = 200;
+    check("pause: the original always runs", !StreamEnter(23, &p, sc));
+    StreamExit(23, &p, sc, 5, 6); StreamPauseTick();
+    check("pause refused by the game: nothing logged", events == 0);
+    StreamEnter(23, &p, sc); manager[0x202] = 1; StreamExit(23, &p, sc, 5, 6);
+    frame = 201; StreamPauseTick();
+    StreamEnter(23, &p, sc); StreamExit(23, &p, sc, 7, 8);      // asked again while already paused
+    check("pause running: nothing logged yet", events == 0);
+    frame = 230; manager[0x202] = 0; StreamPauseTick(); StreamPauseTick();
+    check("pause over: one event with the first start and frame", events == 1 && last.type == EV_PAUSE && last.start == 5 && last.a[0] == 200);
+    auto* gone = (uint8_t*)VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    *(void***)gone = vt; p.rcx = (uint64_t)gone;
+    StreamEnter(23, &p, sc); gone[0x202] = 1; StreamExit(23, &p, sc, 9, 10);
+    VirtualFree(gone, 0, MEM_RELEASE); StreamPauseTick();
+    check("manager destroyed while paused: ends, no crash", events == 2);
     printf(fails ? "FAILED\n" : "ALL PASSED\n");
     return fails;
 }

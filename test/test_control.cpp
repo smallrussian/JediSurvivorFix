@@ -14,6 +14,8 @@ static FILE* s_out = nullptr;
 uint64_t CurrentFrame() { return s_frame; }
 void Logf(const char* fmt, ...) { if (!s_out) return; va_list ap; va_start(ap, fmt); vfprintf(s_out, fmt, ap); va_end(ap); }
 bool RenderPoolPatched() { return true; }
+static bool s_limits = true;
+bool LoadLimitsReady() { return s_limits; }
 void LogFlush() { if (s_out) fflush(s_out); }
 }  // namespace jsfix
 using namespace jsfix;
@@ -45,6 +47,7 @@ static int Serve() {
             Logf("D %llu R 5.000 41.000 CreateCommittedResource 1 3 2048 2048 1 1 53 2 0 0 | 0:27c2a40\n", s_frame);
             if (g_cfg.sampleIntervalUs) Logf("H %llu %.3f 0\nSR %llu 6.000 0:27c2a40\n", s_frame, ms, s_frame);
         }
+        if (hitch) Logf("U %llu %llu -700.000 760.000\n", s_frame, s_frame - 9);   // 10 frames
         LogFlush();
         ControlPoll();
         start = now;
@@ -73,6 +76,12 @@ int wmain(int argc, wchar_t** argv) {
     check("next request starts from the ini values", g_cfg.enforceDeadline && g_cfg.maxComponentBatch == 4 && g_cfg.maxDeferFrames == 7);
     Request("id=a2b\nRenderTargetPoolMB=0\n"); ControlPoll();
     check("render pool limit switches live", g_cfg.renderTargetPoolMB == 0 && Ack().find("RenderTargetPoolMB=0\n") != std::string::npos);
+    Request("id=a2c\nPauseBudgetMs=0\nEndPlayBatch=0\n"); ControlPoll();
+    check("level loading limits switch live", g_cfg.pauseBudgetMs == 0 && g_cfg.endPlayBatch == 0 && Ack().find("PauseBudgetMs=0\nEndPlayBatch=0\n") != std::string::npos);
+    s_limits = false;
+    Request("id=a2d\nPauseBudgetMs=9\n"); ControlPoll();
+    check("limits not patched: refused", g_cfg.pauseBudgetMs == 0 && Ack().find("are not patched") != std::string::npos);
+    s_limits = true;
     Request("id=a3\nEnforceDeadline=0\nBufferPoolSizeMB=8\n"); ControlPoll();
     check("start-up-only key: refused, nothing applied", g_cfg.enforceDeadline && Ack().find("error=BufferPoolSizeMB") != std::string::npos);
     Request("id=a4\nEnforceDeadline=\n"); ControlPoll();

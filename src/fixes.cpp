@@ -268,6 +268,57 @@ void RenderPoolPoll(uint64_t frame) {
          *(const volatile uint32_t*)(pool + 0x50) / 1024, cvar[1], (long)*s_poolFloor);
 }
 
+// FIX 5: level loading limits (re/notes/16)
+// ------------------------------------------------------------
+// a) While the game pauses the world to wait for a level, URsStreamingManager::Tick gives level work
+//    rs.streaming.WorldStreamingBudgetInLevelLoad = 500 ms per frame, so everything lands in one or two frames.
+//    The setter only ever raises the budget, so a small value cannot go below the normal one.
+// b) Removing a level shuts down 100 actors between two deadline checks: `and r12d, 100` at 0x14389DEE7.
+static constexpr uint32_t kPauseBudget = 0x650D358;     // float, ms
+static constexpr uint32_t kEndPlaySite = 0x389DEE7;
+static constexpr uint8_t kEndPlayStock = 100;
+static volatile LONG* s_pauseBudget = nullptr;          // the float's bits
+static uint8_t* s_endPlayImm = nullptr;
+static LONG s_pauseStock = 0, s_pauseWritten = 0;
+
+static LONG FloatBits(float f) { LONG v; memcpy(&v, &f, 4); return v; }
+static float BitsFloat(LONG v) { float f; memcpy(&f, &v, 4); return f; }
+
+bool InitLoadLimits(uintptr_t exeBase) {
+    static const uint8_t want[4] = {0x41, 0x83, 0xE4, kEndPlayStock};
+    auto* site = (uint8_t*)(exeBase + kEndPlaySite);
+    if (memcmp(site, want, sizeof want) != 0) { Logf("fix: level loading limits SKIPPED (bytes differ)\n"); return false; }
+    s_endPlayImm = site + 3;
+    s_pauseBudget = (volatile LONG*)(exeBase + kPauseBudget);
+    s_pauseStock = s_pauseWritten = *s_pauseBudget;
+    return true;
+}
+
+bool LoadLimitsReady() { return s_pauseBudget != nullptr; }
+
+void LoadLimitsPoll() {
+    if (!s_pauseBudget) return;
+    const LONG cur = *s_pauseBudget;
+    if (cur != s_pauseWritten) s_pauseStock = cur;       // the game set its own value: keep that as stock
+    LONG want = s_pauseStock;
+    if (g_cfg.pauseBudgetMs && (float)g_cfg.pauseBudgetMs < BitsFloat(s_pauseStock)) want = FloatBits((float)g_cfg.pauseBudgetMs);
+    s_pauseWritten = want;
+    if (cur != want) {
+        InterlockedExchange(s_pauseBudget, want);
+        Logf("fix: PauseBudget          %.0f -> %.0f ms\n", BitsFloat(cur), BitsFloat(want));
+    }
+    const uint8_t batch = g_cfg.endPlayBatch && g_cfg.endPlayBatch < kEndPlayStock ? (uint8_t)g_cfg.endPlayBatch : kEndPlayStock;
+    const uint8_t was = *s_endPlayImm;
+    if (was != batch) {                                  // one byte, so the game thread sees either the old or the new number
+        DWORD old;
+        if (!VirtualProtect(s_endPlayImm, 1, PAGE_EXECUTE_READWRITE, &old)) return;
+        *(volatile uint8_t*)s_endPlayImm = batch;
+        VirtualProtect(s_endPlayImm, 1, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), s_endPlayImm, 1);
+        Logf("fix: EndPlayBatch         %u -> %u actors\n", was, batch);
+    }
+}
+
 void FixesInit(uintptr_t exeBase) {
     s_resizeTo = (ResizeToFn)(exeBase + 0xABA260);
 }

@@ -111,6 +111,7 @@ extern "C" int jsfix_on_enter(uint32_t id, HookRegs* regs) {
             s_frame.store(f, std::memory_order_release);
             // the streaming tables are filled by static initialisers and only used by the game thread
             if (f == 1 && g_cfg.streamHooks) InstallStreamTableHooks();
+            StreamPauseTick();
         }
     }
     bool anyThread = (int)id == s_idNiagara;
@@ -369,6 +370,9 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
         Logf("Q %llu %s %.3f %.3f %s %llu %llu %llx %llu\n", (unsigned long long)e.frame, thr, st, dur, HookName(d.id),
              d.a[0], d.a[1], d.a[2], d.a[3]);
         break;
+    case EV_PAUSE:   // written when it ends: "U <last frame> <first frame> <start, ms relative to the last frame> <ms>"
+        Logf("U %llu %llu %.3f %.3f\n", (unsigned long long)e.frame, d.a[0], st, dur);
+        break;
     case EV_NIAGARA:
         Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,
              d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.a[6], d.a[7], d.a[8], d.a[9], (unsigned)d.hr, stack);
@@ -521,7 +525,7 @@ static DWORD WINAPI SamplerMain(void*) {
         if (s_modsDirty) RefreshModules();
         uint64_t now = Qpc();
         if (now - lastDiscover > second / 2) { DiscoverRenderThreads(); lastDiscover = now; }
-        if (now - lastControl > second / 5) { ControlPoll(); RenderPoolPoll(CurrentFrame()); lastControl = now; }
+        if (now - lastControl > second / 5) { ControlPoll(); RenderPoolPoll(CurrentFrame()); LoadLimitsPoll(); lastControl = now; }
         if (g_cfg.sampleIntervalUs)
             for (int i = 0; i < 3; ++i) SampleOne(i);
         ReportFrames();

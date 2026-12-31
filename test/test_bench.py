@@ -70,10 +70,12 @@ class EndToEnd(unittest.TestCase):
         self.addCleanup((self.js / "stop").touch)
         time.sleep(0.5)
 
+        self.paused = 0
+
         def flight(mod, route, settle, duration):
             t0 = sb.qpc_ms()
             time.sleep(duration)
-            return t0, (sb.qpc_ms() - t0) / 1000, 100, 0, "RT=true"
+            return t0, (sb.qpc_ms() - t0) / 1000, 100, self.paused, "RT=true"
         for p in (mock.patch.object(sb, "CONFIG", cfg), mock.patch.object(sb, "one_flight", flight),
                   mock.patch.object(bench, "RESULTS", self.dir / "results")):
             p.start()
@@ -130,6 +132,24 @@ class EndToEnd(unittest.TestCase):
         log = (self.js / "hitches_test.log").read_text("utf-8")
         self.assertIn("threshold_ms=0", log)
         self.assertIn(" released", log)
+
+    def record_with_pauses(self, ticks):
+        self.paused = ticks
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            bench.run(self.args(record=True))
+        out = next((self.dir / "results").iterdir())
+        return json.loads((out / "record.json").read_text("utf-8"))["run"], text.getvalue()
+
+    def test_loading_freeze_keeps_the_flight(self):
+        run, text = self.record_with_pauses(8)
+        self.assertNotIn("game was paused", run["problems"])
+        self.assertGreater(run["engine"]["pause"], 0)
+        self.assertRegex(text, r"loading freezes \(\d")
+
+    def test_other_pause_spoils_the_flight(self):
+        run, _ = self.record_with_pauses(5000)
+        self.assertIn("game was paused", run["problems"])
 
     def test_bad_setting_fails_before_flying(self):
         with self.assertRaisesRegex(bench.Err, "BufferPoolSizeMB cannot be changed"):

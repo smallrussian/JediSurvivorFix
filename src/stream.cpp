@@ -36,6 +36,11 @@ static StreamHook s_hooks[kMaxWrappers];
 static char s_names[kMaxWrappers][12];
 static bool s_installed = false;
 
+// URsStreamingManager vtable slot 88: BeginStreamingPause (0x143895570). It is only ever called through this slot.
+static constexpr uint32_t kBeginPauseSlot = 0x5A76DB0 + 0x2C0, kBeginPauseFn = 0x3895570;
+static constexpr int kPauseKind = 3;
+static struct { uint8_t* manager; void* vtable; uint64_t start, frame; } s_pause;   // game thread only
+
 // FPlatformTime::Seconds() as the game computes it (0x1438798D0)
 static double* s_secPerCycle = nullptr;
 static double* s_startTime = nullptr;
@@ -96,6 +101,17 @@ void InstallStreamTableHooks() {
             ++id; ++n;
         }
     }
+    void** slot = (void**)(g_exeBase + kBeginPauseSlot);
+    DWORD old;
+    if (id < kMaxWrappers && *slot == (void*)(g_exeBase + kBeginPauseFn) && VirtualProtect(slot, 8, PAGE_READWRITE, &old)) {
+        jsfix_trampolines[id] = *slot;
+        s_hooks[id] = {(int8_t)kPauseKind, 0};
+        lstrcpyA(s_names[id], "BeginPause");
+        *slot = jsfix_wrappers[id];
+        VirtualProtect(slot, 8, old, &old);
+    } else {
+        Logf("stream: streaming pauses will not be logged\n");
+    }
     Logf("stream: %d state handlers wrapped (enforce_deadline=%d max_defer_frames=%u max_component_batch=%u state_min_us=%u)\n",
          n, g_cfg.enforceDeadline, g_cfg.maxDeferFrames, g_cfg.maxComponentBatch, g_cfg.stateMinUs);
 }
@@ -109,6 +125,7 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
     const StreamHook& h = s_hooks[id];
     scratch[0] = 0; scratch[1] = 0; scratch[2] = 0;
     if (h.kind == 0) return false;
+    if (h.kind == kPauseKind) { scratch[2] = r->rcx; scratch[3] = ((uint8_t*)r->rcx)[0x202]; return false; }
     double deadline;
     memcpy(&deadline, r->xmm[1], sizeof deadline);
     uint8_t* level = LevelOf(r);
@@ -144,6 +161,11 @@ bool StreamEnter(uint32_t id, HookRegs* r, uint64_t* scratch) {
 }
 
 void StreamExit(uint32_t id, HookRegs*, uint64_t* scratch, uint64_t start, uint64_t end) {
+    if (s_hooks[id].kind == kPauseKind) {
+        auto* mgr = (uint8_t*)scratch[2];
+        if (!scratch[3] && mgr[0x202] && !s_pause.manager) s_pause = {mgr, *(void**)mgr, start, CurrentFrame()};
+        return;
+    }
     if (scratch[0]) *(int32_t*)scratch[0] = (int32_t)scratch[1];   // restore clamped batch size
     if ((end - start) * g_qpcToUs < g_cfg.stateMinUs) return;
     const StreamHook& h = s_hooks[id];
@@ -158,6 +180,24 @@ void StreamExit(uint32_t id, HookRegs*, uint64_t* scratch, uint64_t start, uint6
     d.a[3] = scratch[2] ? ((uint8_t*)scratch[2])[0x28B] : 0; // blocking
     d.captureStack = false;
     EmitEvent(d);
+}
+
+// Notices the end of a pause. The manager could be destroyed while paused (quitting to the menu), so it is read
+// with ReadProcessMemory, which fails instead of crashing, and must still have the same vtable.
+void StreamPauseTick() {
+    if (!s_pause.manager) return;
+    void* vtable = nullptr;
+    uint8_t paused = 0;
+    const HANDLE self = GetCurrentProcess();
+    if (ReadProcessMemory(self, s_pause.manager, &vtable, sizeof vtable, nullptr) && vtable == s_pause.vtable &&
+        ReadProcessMemory(self, s_pause.manager + 0x202, &paused, 1, nullptr) && paused) return;
+    EventData d;
+    d.type = EV_PAUSE;
+    d.start = s_pause.start;
+    d.end = Qpc();
+    d.a[0] = s_pause.frame;
+    EmitEvent(d);
+    s_pause.manager = nullptr;
 }
 
 #ifdef JSFIX_TEST

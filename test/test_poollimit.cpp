@@ -55,6 +55,32 @@ int main(int argc, char** argv) {
             // mov ecx, 0x40000; cmp r14d, 3; cmove eax, ecx
             const uint8_t want[] = {0xB9, 0, 0, 4, 0, 0x41, 0x83, 0xFE, 3, 0x0F, 0x44, 0xC1};
             check("readback limit is 256 KB, code around it intact", !memcmp((uint8_t*)e + 0x2208188, want, sizeof want));
+            // level loading limits: a float in .data and one byte of code
+            auto* base = (uint8_t*)e;
+            auto budget = [&] { float v; memcpy(&v, base + 0x650D358, 4); return v; };
+            auto setBudget = [&](float v) { memcpy(base + 0x650D358, &v, 4); };
+            // sbb r12d,r12d; and r12d,<n>; nop
+            auto batch = [&](uint8_t n) { const uint8_t w[] = {0x45, 0x1B, 0xE4, 0x41, 0x83, 0xE4, n, 0x0F, 0x1F}; return !memcmp(base + 0x389DEE4, w, sizeof w); };
+            check("stock: 500 ms pause budget, 100 actors", budget() == 500.f && batch(100));
+            LoadLimitsPoll();
+            check("nothing changes before the bytes are checked", budget() == 500.f && batch(100) && !LoadLimitsReady());
+            check("site accepted", InitLoadLimits((uintptr_t)e) && LoadLimitsReady());
+            LoadLimitsPoll();
+            check("defaults: 6 ms, 10 actors", budget() == 6.f && batch(10));
+            g_cfg.pauseBudgetMs = g_cfg.endPlayBatch = 0;
+            LoadLimitsPoll();
+            check("0 = stock again, while running", budget() == 500.f && batch(100));
+            g_cfg = Config();
+            LoadLimitsPoll(); setBudget(300.f); LoadLimitsPoll();
+            check("game writes its own value: capped again", budget() == 6.f);
+            g_cfg.pauseBudgetMs = 0; LoadLimitsPoll();
+            check("and that value is what stock means now", budget() == 300.f);
+            setBudget(4.f); g_cfg.pauseBudgetMs = 6; LoadLimitsPoll();
+            check("never raises a lower game value", budget() == 4.f);
+            g_cfg.endPlayBatch = 5000; LoadLimitsPoll();
+            check("batch above 100 = stock", batch(100));
+            DWORD o; VirtualProtect(base + 0x389DEE7, 1, PAGE_EXECUTE_READWRITE, &o); base[0x389DEE7] = 0x90;
+            check("different build is refused", !InitLoadLimits((uintptr_t)e));
         }
     }
     printf(fails ? "FAILED\n" : "ALL PASSED\n");
