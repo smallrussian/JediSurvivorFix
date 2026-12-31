@@ -87,3 +87,7 @@
 141c14ce0	FTaskGraphImplementation::QueueTask	low	own time is SetEvent waking workers
 14209dc20	FSlateApplication::Tick	medium	string "Tick", called from FEngineLoop::Tick outside the world
 142213610	FD3D12CommandContext::RHICopyToStagingBuffer	medium	names its buffer L"StagedRead"; readback pool allocation inlined
+143895570	URsStreamingManager::BeginStreamingPause	high	"STREAMING PAUSE START"; sets +0x202, pauses world; vtable +0x2C0
+1438816f0	FRsStreamingLevel::SetBlocking	high	writes +0x28B/28C/28D; begins the pause if the level is not ready
+14389de90	FRsStreamingLevel::RemoveEndPlay	medium	removal sub-step; EndPlay on 100 actors per deadline check
+14389dfe0	FRsStreamingLevel::RemoveUnregisterComponents	medium	removal sub-step; one actor per deadline check
