@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
-void* jsfix_trampolines[jsfix::kMaxWrappers];
+void* jsfix_trampolines[kMaxWrappers];
 namespace jsfix { int HookId(const char*) { return 0; } }
 namespace jsfix {
 Config g_cfg; double g_qpcToUs = 1; uintptr_t g_exeBase = 0;
