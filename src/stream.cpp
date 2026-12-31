@@ -7,7 +7,7 @@
 //   activation sub  0x146A63020   fn(FRsLevelMachine*, double Deadline)
 // The tables are filled by static initialisers, so we swap entries on the first
 // engine tick (game thread — the only thread that uses them). Each entry is routed
-// through a generic asm wrapper (ids 16..63) whose "trampoline" is simply the
+// through a generic asm wrapper (ids 20..63) whose "trampoline" is simply the
 // original function pointer.
 //
 // Changes behind JSFix.ini [Streaming]:
@@ -24,7 +24,7 @@
 
 namespace jsfix {
 
-static constexpr int kFirstId = 16;
+static constexpr int kFirstId = kMaxHooks;
 struct TableSpec { const char* prefix; uint32_t rva; int count; int kind; };
 static const TableSpec kTables[] = {
     {"Mgr", 0x6A631A0, 12, 0},   // manager state

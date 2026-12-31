@@ -6,7 +6,7 @@
 #include <cstring>
 #include <vector>
 void* jsfix_trampolines[kMaxWrappers];
-namespace jsfix { int HookId(const char*) { return 0; } }
+namespace jsfix { int HookId(const char*) { return 0; } uint64_t CurrentFrame() { return 0; } }
 namespace jsfix {
 Config g_cfg; double g_qpcToUs = 1; uintptr_t g_exeBase = 0;
 void Logf(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }

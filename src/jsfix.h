@@ -22,6 +22,7 @@ struct Config {
     // fixes
     bool     fixAppendTags     = true;  // O(N+M) FGameplayTagContainer::AppendTags
     bool     fastTagLists      = true;  // the same for filling empty lists, the scripts' copy and FillParentTags (live)
+    bool     fixSkinCacheCrash = true;  // take deleted skin cache entries off the waiting list
     uint32_t bufferPoolMaxAllocKB = 2048; // D3D12 default-buffer pool max sub-allocation (stock 512); 0 = stock
     uint32_t bufferPoolSizeMB  = 16;      // D3D12 default-buffer pool size (stock 8); 0 = stock
     uint32_t readbackMaxAllocKB = 256;    // D3D12 readback-buffer pool max sub-allocation (stock 64); 0 = stock
@@ -160,7 +161,8 @@ extern double g_qpcToUs;
 }  // namespace jsfix
 
 // Called from the asm wrappers (C linkage).
-constexpr int kMaxWrappers = 64;          // ids 0..15 exe hooks, 16..63 streaming table wrappers
+constexpr int kMaxWrappers = 64;          // ids 0..19 exe hooks, 20..63 streaming table wrappers
+constexpr int kMaxHooks = 20;
 extern "C" int jsfix_on_enter(uint32_t id, jsfix::HookRegs* regs);      // nonzero = skip original
 extern "C" uint64_t jsfix_on_exit(uint32_t id, jsfix::HookRegs* regs, uint64_t ret);  // returns rax to hand back
 extern "C" void* jsfix_trampolines[kMaxWrappers];

@@ -174,6 +174,29 @@ extern "C" void jsfix_FillParentTags(TagContainer* self) {
     if (all) HeapFree(GetProcessHeap(), 0, all);
 }
 
+// CRASH FIX: the skin cache deletes an entry that is still waiting to be processed (re/notes/23).
+// The game collects the characters whose skin the graphics card must compute in FGPUSkinCache+0xC8 and works through
+// them later in the frame. 0x1435C0430 deletes an entry (character gone, or other detail level) without taking it off
+// that list, so the render thread then reads freed memory (exe+0x35a818d, exe+0x35a8d95). Take it off first.
+struct SkinDispatch { uint8_t* entry; void* lod; uint32_t revision, section; };
+static_assert(sizeof(SkinDispatch) == 0x18);
+
+extern "C" void jsfix_ReleaseSkinCacheEntry(uint8_t* entry) {
+    static const int id = HookId("SkinCache_Release");
+    if (uint8_t* cache = *(uint8_t**)(entry + 0x20)) {
+        auto* list = *(SkinDispatch**)(cache + 0xC8);
+        int32_t& num = *(int32_t*)(cache + 0xD0);
+        int32_t kept = 0;
+        for (int32_t i = 0; i < num; ++i)
+            if (list[i].entry != entry) { if (kept != i) list[kept] = list[i]; ++kept; }
+        if (kept != num) {
+            Logf("X %llu %d of %d waiting skin cache entries were about to be deleted\n", (unsigned long long)CurrentFrame(), num - kept, num);
+            num = kept;
+        }
+    }
+    ((void (*)(uint8_t*))jsfix_trampolines[id])(entry);
+}
+
 // FIX 2 + 3: D3D12 allocator size limits (re/notes/07)
 // ------------------------------------------------------------
 // UE 4.26's D3D12 RHI sub-allocates buffers from pooled heaps (CreatePlacedResource,
@@ -467,6 +490,7 @@ void* ReplacementFor(const char* hookName) {
     if (!lstrcmpA(hookName, "GameplayTags_AppendTags")) return g_cfg.fixAppendTags ? (void*)&jsfix_AppendTags : nullptr;
     if (!lstrcmpA(hookName, "GameplayTags_AppendTags2")) return g_cfg.fixAppendTags ? (void*)&jsfix_AppendTagsScript : nullptr;
     if (!lstrcmpA(hookName, "GameplayTags_FillParents")) return g_cfg.fixAppendTags ? (void*)&jsfix_FillParentTags : nullptr;
+    if (!lstrcmpA(hookName, "SkinCache_Release")) return g_cfg.fixSkinCacheCrash ? (void*)&jsfix_ReleaseSkinCacheEntry : nullptr;
     if (!lstrcmpA(hookName, "Door_Distances")) return (void*)&jsfix_DoorDistances;
     if (!lstrcmpA(hookName, "Door_Distance")) return (void*)&jsfix_DoorDistance;
     if (!g_cfg.profilerEnabled) return nullptr;            // the rest only writes log lines

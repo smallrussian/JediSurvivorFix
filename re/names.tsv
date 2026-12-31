@@ -129,3 +129,9 @@
 1411b8a60	RsGameState::RemoveLevelTag	medium	from script RemoveLevelTag; removes from +0x450, adds to +0x470
 1411a3710	RsGameState::AddLevelTag	medium	from script AddLevelTag; mirror image of 1411b8a60
 144809560	OodleLZ_Decompress	high	error texts; 14 arguments
+1435c0430	FGPUSkinCache::Release(entry)	high	deletes the entry, leaves it in BatchDispatches (+0xC8): crash, see note 23
+1435bda40	FGPUSkinCache::ProcessEntry	high	creates or updates an entry, queues it when +0xED is set
+1435a8a00	FGPUSkinCache::DoDispatch (batch)	high	walks BatchDispatches, "SkinTangentIntermediate" below it
+1435a9e30	FGPUSkinCache::EndBatchDispatch	high	dispatches, updates ray tracing geometry, empties the list
+1435a7d30	FGPUSkinCache::DispatchUpdateSkinning	medium	skinning compute shader for one section
+1435a7400	FGPUSkinCache::DispatchUpdateSkinTangents	high	"SkinTangentIntermediate"

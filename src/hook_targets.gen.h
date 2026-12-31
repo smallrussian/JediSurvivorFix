@@ -71,6 +71,12 @@ static const HookTarget kHookTargets[] = {
     //   142f82cab push r14
     //   142f82cad push r15
     {"GameplayTags_FillParents", 0x2f82ca0, 1, 15, {0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x6c, 0x24, 0x20, 0x56, 0x41, 0x56, 0x41, 0x57}, 0, {{0,0,0}}, 0x0},
+    // deletes an FGPUSkinCacheEntry but leaves it in the batch list at cache+0xC8
+    //   1435c0430 mov qword ptr [rsp + 8], rcx
+    //   1435c0435 push r14
+    //   1435c0437 sub rsp, 0x50
+    //   1435c043b mov qword ptr [rsp + 0x70], rbx
+    {"SkinCache_Release", 0x35c0430, 1, 16, {0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x56, 0x48, 0x83, 0xec, 0x50, 0x48, 0x89, 0x5c, 0x24, 0x70}, 0, {{0,0,0}}, 0x0},
     // FNiagaraDataBuffer::AllocateGPU: reads fx.NiagaraGPUDataBufferChunkSize; 4 FRWBuffers at +0x60
     //   140e47690 push rbp
     //   140e47692 push rbx

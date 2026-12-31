@@ -31,6 +31,7 @@ TARGETS = [
     ("GameplayTags_AppendTags", 0x142F80710, 1, "FGameplayTagContainer::AppendTags: O(N*M) AddUnique merge"),
     ("GameplayTags_AppendTags2", 0x142F80650, 1, "second copy of AppendTags, called by the script function at 0x142F8D250"),
     ("GameplayTags_FillParents", 0x142F82CA0, 1, "FGameplayTagContainer::FillParentTags: O(N*M) AddUnique of every tag's parents"),
+    ("SkinCache_Release", 0x1435C0430, 1, "deletes an FGPUSkinCacheEntry but leaves it in the batch list at cache+0xC8"),
     ("Niagara_AllocateGPU", 0x140E47690, 0, "FNiagaraDataBuffer::AllocateGPU: reads fx.NiagaraGPUDataBufferChunkSize; 4 FRWBuffers at +0x60"),
     ("Door_Distances", 0x1438C05B0, 1, "area door + current area -> area behind it, load and keep distance (leaf, no .pdata)"),
     ("Door_Distance", 0x1438AD7F0, 1, "distance from the player to an area door's box"),

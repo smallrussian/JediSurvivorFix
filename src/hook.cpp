@@ -16,7 +16,6 @@ void* jsfix_trampolines[kMaxWrappers] = {};  // declared extern "C" in jsfix.h
 
 namespace jsfix {
 
-static constexpr int kMaxHooks = 16;
 static const int kNumTargets = (int)(sizeof(kHookTargets) / sizeof(kHookTargets[0]));
 static_assert(sizeof(kHookTargets) / sizeof(kHookTargets[0]) <= kMaxHooks, "too many hooks");
 
