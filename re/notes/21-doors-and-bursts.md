@@ -47,3 +47,25 @@ stuck older process was still there. Unknown.
 ## Memory per flight
 `tools/bench.py` records RAM and VRAM twice a second (`tools/memwatch.py`, 0.4 ms per sample, outside the game): `<flight>_memory.csv`, a
 summary in result.json and a table in the report. With two game processes the newest one is measured.
+
+## Flights 0.7.6 (20261231-000225, order off/on/on/off, LoadAheadCm 0 / 1000)
+| flight | 1% low | frames >= 16.7 ms | freeze ms | RAM reserved avg MB | VRAM avg MB |
+|---|---|---|---|---|---|
+| 1 off | 54.5 | 30 | none | 21132 | 9895 |
+| 2 on | 57.1 | 26 | 333 | 22946 | 11480 |
+| 3 on | 59.4 | 24 | 346 | 23250 | 11643 |
+| 4 off | 61.3 | 21 | 370 | 23185 | 11546 |
+
+- 1% low and slow frames follow the flight order, not the setting. Memory rises during flight 1 and is then level; flights 3 and 4 differ by
+  65 MB RAM and 97 MB VRAM, within the drift between flights.
+- **The Cantina freeze on this route is caused by the benchmark.** In flight 1 the current area is already Valley_D2 before the door, and there
+  is no freeze. In flights 2-4 the game still has Valley_E2 (where the previous flight ended) as current area for the first 18.6 s on the
+  same path, changes to D2 at the door and enters the Cantina about 30 ms later. Its door is thus measured for the first time at distance 0.
+  Same pattern in the 0.7.4 and 0.7.5 recordings: flight 1 has no freeze, 2-4 do. (0.7.2: all four froze; start area not logged.)
+  Likely reason, not proven: the jump back to the start does not trigger the game's area change.
+- So LoadAheadCm could not help here and its benefit is untested. The freeze times of 0.7.2-0.7.5 also come from this situation; whether the
+  player sees this freeze in normal play is unknown.
+- Timers: nearly all the time is in named script functions. Worst single calls: BP_RandomEventManager_C:UpdatePlayerWithinValidSystemArea
+  16.5-22.6 ms in every flight, BP_Hub_C:Timer_DoneSpawningCheck 10.8-13.3, BP_Hub_C:StartHub 6.6-8.2, automatic doors
+  (UpdateAutoDoorBasedOnStreamingState) up to 5.7 per call, 53-75 ms per flight.
+- AI spawner: worst frame 6.0-6.9 ms, of which one single spawn 5.0-5.8. Limiting spawns per frame would gain little.
