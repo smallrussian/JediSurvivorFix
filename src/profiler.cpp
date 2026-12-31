@@ -393,6 +393,26 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
         Logf("L %llu %s %.3f %llu %.3f\n", (unsigned long long)e.frame, name, d.a[1] * k, d.a[2], d.a[3] * k);
         break;
     }
+    case EV_DOOR: {      // "O <frame> <area|freeze> <current area> <area behind the door> <new area> <load below, cm> <keep below> <distance, -1 = door inactive> <ms since it came within the load distance, -1 = it is not>"
+        char from[80], behind[80], next[80];
+        float cm[3];
+        NameText((uint32_t)d.a[1], from, sizeof from); NameText((uint32_t)d.a[2], behind, sizeof behind); NameText((uint32_t)d.a[3], next, sizeof next);
+        for (int i = 0; i < 3; ++i) memcpy(&cm[i], &d.a[4 + i], 4);
+        Logf("O %llu %s %s %s %s %.0f %.0f %.0f %.0f\n", (unsigned long long)e.frame, d.a[0] ? "freeze" : "area", from, behind, next, cm[0], cm[1], cm[2],
+             d.a[7] == ~0ull ? -1.0 : d.a[7] * g_qpcToUs / 1000);
+        break;
+    }
+    case EV_TIMERS: {    // "J <frame> = <ms in all timers> <ms in named ones> <calls>", then "J <frame> <class:function> <ms> <calls> <longest ms>"
+        const double k = g_qpcToUs / 1000;
+        if (!d.a[0]) { Logf("J %llu = %.3f %.3f %llu\n", (unsigned long long)e.frame, dur, d.a[2] * k, d.a[3]); break; }
+        char cls[80], fn[80];
+        NameText((uint32_t)d.a[1], cls, sizeof cls); NameText((uint32_t)d.a[0], fn, sizeof fn);
+        Logf("J %llu %s:%s %.3f %llu %.3f\n", (unsigned long long)e.frame, cls, fn, d.a[2] * k, d.a[3], d.a[4] * k);
+        break;
+    }
+    case EV_SPAWNS:      // "Y <frame> <ms> <AI spawn requests queued before> <after>"
+        Logf("Y %llu %.3f %llu %llu\n", (unsigned long long)e.frame, dur, d.a[0], d.a[1]);
+        break;
     case EV_NIAGARA:
         Logf("N %llu %s %.3f %.3f %llx %llu %llu %llu %llu %llu %llu %llu %llu %llu %x%s\n", (unsigned long long)e.frame, thr, st, dur,
              d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.a[6], d.a[7], d.a[8], d.a[9], (unsigned)d.hr, stack);

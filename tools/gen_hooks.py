@@ -30,7 +30,14 @@ TARGETS = [
     ("FrameEndSync_Sync", 0x1439ED2C0, 0, "FFrameEndSync::Sync: game thread waits for render thread"),
     ("GameplayTags_AppendTags", 0x142F80710, 1, "FGameplayTagContainer::AppendTags: O(N*M) AddUnique merge"),
     ("Niagara_AllocateGPU", 0x140E47690, 0, "FNiagaraDataBuffer::AllocateGPU: reads fx.NiagaraGPUDataBufferChunkSize; 4 FRWBuffers at +0x60"),
+    ("Door_Distances", 0x1438C05B0, 1, "area door + current area -> area behind it, load and keep distance (leaf, no .pdata)"),
+    ("Door_Distance", 0x1438AD7F0, 1, "distance from the player to an area door's box"),
+    ("TimerManager_Tick", 0x1439EDD90, 1, "FTimerManager::Tick: 'TimerManager' stat name"),
+    ("FindFunctionChecked", 0x141F36840, 1, "UObject::FindFunctionChecked(FName)"),
+    ("AI_SpawnQueue", 0x140FDA270, 1, "runs every queued AI spawn request"),
+    ("AI_Spawn", 0x140FFE8F0, 0, "one AI spawn: '[%s] Failed to spawn AI from spawner %s'"),
 ]
+LEAF = {0x1438C05B0}   # leaf functions have no .pdata entry
 
 MIN = 14
 img = Image()
@@ -65,7 +72,7 @@ for name, va, kind, note, *slot in TARGETS:
         n += ins.size
     if n < MIN:
         continue
-    if img.func_root(va) != va:
+    if va not in LEAF and img.func_root(va) != va:
         print(f"!! {name}: {va:x} is not a function entry (root {img.func_root(va):x})")
         ok = False
     b = ", ".join(f"0x{x:02x}" for x in code[:n])

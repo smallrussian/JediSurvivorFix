@@ -416,6 +416,12 @@ void FixesInit(uintptr_t exeBase) {
 
 void* ReplacementFor(const char* hookName) {
     if (!lstrcmpA(hookName, "GameplayTags_AppendTags")) return g_cfg.fixAppendTags ? (void*)&jsfix_AppendTags : nullptr;
+    if (!lstrcmpA(hookName, "Door_Distances")) return (void*)&jsfix_DoorDistances;
+    if (!lstrcmpA(hookName, "Door_Distance")) return (void*)&jsfix_DoorDistance;
+    if (!g_cfg.profilerEnabled) return nullptr;            // the rest only writes log lines
+    if (!lstrcmpA(hookName, "TimerManager_Tick")) return (void*)&jsfix_TimerTick;
+    if (!lstrcmpA(hookName, "FindFunctionChecked")) return (void*)&jsfix_FindFunctionChecked;
+    if (!lstrcmpA(hookName, "AI_SpawnQueue")) return (void*)&jsfix_SpawnQueue;
     return nullptr;
 }
 

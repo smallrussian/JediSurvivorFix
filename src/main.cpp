@@ -91,6 +91,8 @@ static void LoadConfig() {
     g_cfg.gcMinPeriodMs    = I(L"Streaming", L"GcMinPeriodMs", g_cfg.gcMinPeriodMs);
     g_cfg.gcCalmWaitMs     = I(L"Streaming", L"GcCalmWaitMs", g_cfg.gcCalmWaitMs);
     g_cfg.freezeLoadFirst  = I(L"Streaming", L"FreezeLoadFirst", g_cfg.freezeLoadFirst) != 0;
+    g_cfg.loadAheadCm      = I(L"Streaming", L"LoadAheadCm", g_cfg.loadAheadCm);
+    if (g_cfg.loadAheadCm > 10000) g_cfg.loadAheadCm = 10000;
     g_cfg.tickProfile      = I(L"Profiler", L"TickProfile", g_cfg.tickProfile) != 0;
     g_cfg.tickReportMs     = I(L"Profiler", L"TickReportMs", g_cfg.tickReportMs);
     g_cfg.endPlayBatch     = I(L"Streaming", L"EndPlayBatch", g_cfg.endPlayBatch);
@@ -121,7 +123,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         LoadConfig();
         FixesInit(g_exeBase);
         LogOpen();
-        Logf("JSFix 0.7.5  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("JSFix 0.7.6  exe base %llx\n", (unsigned long long)g_exeBase);
         Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d d3d12=%d d3d_min_us=%u niagara=%d\n",
              g_cfg.hitchThresholdMs, g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs,
              g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags, g_cfg.d3d12Hooks, g_cfg.d3dMinUs, g_cfg.niagaraHook);

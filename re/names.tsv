@@ -112,3 +112,14 @@
 1437db500	FStartPhysicsTickFunction::ExecuteTick	high	vtable 1458d9350
 1437db240	FEndPhysicsTickFunction::ExecuteTick	high	vtable 1458d9378
 141d55b60	FName::ToString	high	found by UE4SS; FNamePool at 1468fd780
+1438c05b0	AreaDoor::GetDistances	medium	leaf; door +0x250/+0x258 the two areas, +0x260/+0x264 and +0x268/+0x26c load distance and extra keep distance per direction
+1438ad7f0	AreaDoor::DistanceTo	high	distance from a point to the door's box component (+0x310)
+1438b3840	AreaDoor::Contains	high	point inside the door's box
+1438af700	AreaDoor::SideOf	medium	which area a point near the door belongs to
+1438912b0	URsStreamingManager::MeasureAreas	medium	per area: smallest door distance, load and show flags; only doors of the current area
+1439edd90	FTimerManager::Tick	high	'TimerManager' stat name; heap at +0x40, current timer +0x148
+1439c9630	FTickableGameObject::TickObjects	high	'Tickables' stat name
+141f36840	UObject::FindFunctionChecked	high	(FName)
+140ff0dd0	AIDirector::Tick	low	reached from Tickables; ticks its parts +0x128..+0x170
+140fda270	AISpawnQueue::Process	medium	runs every request; a request that returns false stays queued
+140ffe8f0	AISpawnQueue::SpawnOne	high	'[%s] Failed to spawn AI from spawner %s'

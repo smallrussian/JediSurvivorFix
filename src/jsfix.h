@@ -38,6 +38,7 @@ struct Config {
     uint32_t gcMinPeriodMs     = 0;       // shortest time between garbage collections; level loading waits for them (stock 5000); 0 = stock
     uint32_t gcCalmWaitMs      = 0;       // hold a collection up to this long for a frame with little work; 0 = stock
     bool     freezeLoadFirst   = true;    // while the game is frozen to wait for areas, add those before removing old ones
+    uint32_t loadAheadCm       = 1000;    // start loading the area behind a door this much farther away; 0 = stock
     uint32_t endPlayBatch      = 10;      // actors shut down between deadline checks when a level is removed (stock 100); 0 = stock
     bool     abTest            = false;   // alternate the streaming changes on/off in random blocks
     uint32_t abBlockSeconds    = 10;
@@ -57,7 +58,7 @@ inline uint64_t RetAddr(const HookRegs* r) { return *(const uint64_t*)((const ui
 inline uint64_t StackArg(const HookRegs* r, int n /*5..12*/) { return *(const uint64_t*)((const uint8_t*)r + 0xB0 + (n - 5) * 8); }
 
 // ---- events (any thread -> sampler thread -> log) -------------------------
-enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10 };
+enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10, EV_DOOR = 11, EV_TIMERS = 12, EV_SPAWNS = 13 };
 enum D3DApi : uint16_t {
     API_CreateCommittedResource, API_CreatePlacedResource, API_CreateHeap,
     API_CreateCommittedResource1, API_CreateHeap1, API_CreateReservedResource,
@@ -126,6 +127,18 @@ void StreamCountersTake(uint64_t& deferred, uint64_t& forced);
 void InstallTickHooks();                     // game thread, first frame
 void TickFrameEnd(uint64_t work);            // game thread, end of UGameEngine::Tick
 void TickName(uint64_t key, char* out, size_t cap);
+void NameText(uint32_t id, char* out, size_t cap);   // FName index -> text, spaces and bars replaced
+
+// doors.cpp: load areas earlier
+void DoorsFreeze();                          // game thread: the world was just frozen
+bool DoorsReady();                           // LoadAheadCm can work
+extern "C" bool jsfix_DoorDistances(uint8_t* door, const uint64_t* area, uint64_t* behind, float* load, float* keep);
+extern "C" float jsfix_DoorDistance(uint8_t* door, const float* pos);
+
+// bursts.cpp: log what runs in bursts of game logic
+extern "C" void* jsfix_FindFunctionChecked(uint8_t* object, uint64_t name);
+extern "C" void jsfix_TimerTick(void* timers, float dt);
+extern "C" void jsfix_SpawnQueue(uint8_t* queue, void* director);
 
 // d3dhooks.cpp
 void InstallD3D12Hooks();                    // call after the game created its device

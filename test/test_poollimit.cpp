@@ -16,6 +16,11 @@ uint8_t* AllocNear(uintptr_t t, size_t n) {
     return nullptr;
 }
 }
+extern "C" bool jsfix_DoorDistances(uint8_t*, const uint64_t*, uint64_t*, float*, float*) { return false; }
+extern "C" float jsfix_DoorDistance(uint8_t*, const float*) { return 0; }
+extern "C" void* jsfix_FindFunctionChecked(uint8_t*, uint64_t) { return nullptr; }
+extern "C" void jsfix_TimerTick(void*, float) {}
+extern "C" void jsfix_SpawnQueue(uint8_t*, void*) {}
 using namespace jsfix;
 
 // ---- the game's own clean-up loop (0x142205ED0) on made-up blocks; only its callees are replaced

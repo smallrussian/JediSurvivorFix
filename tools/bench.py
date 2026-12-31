@@ -26,7 +26,7 @@ except ImportError:
     sys.exit("error: bench/ is empty. Run: git submodule update --init")
 
 RESULTS = ROOT / "bench-results"
-STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
+STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,LoadAheadCm=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
 Err = sb.BenchError
 
 
@@ -324,6 +324,8 @@ def run(a):
         for n in range(1, a.pairs + 1):
             if n % 2:
                 random.shuffle(order)
+                if n == 1 and a.first and not a.single:
+                    order = [a.first] + [m for m in modes if m != a.first]
             else:
                 order.reverse()   # A B B A: neither mode always flies first
             for m in order:
@@ -508,6 +510,7 @@ def main():
     a.add_argument("--single", action="store_true", help="only the JSFix mode, no stock flights")
     a.add_argument("--on", default="", help="live settings for the JSFix mode (default: JSFix.ini)")
     a.add_argument("--off", default=STOCK, help=f"live settings for the stock mode (default: {STOCK})")
+    a.add_argument("--first", choices=["Stock", "JSFix"], help="mode of the first measured flight (default: random)")
     a.add_argument("--no-diagnose", action="store_true", help="skip the profiled flights at the end")
     a.add_argument("--no-first-pass", action="store_true", help="skip the profiled warm-up flight at the start")
     a.add_argument("--record", action="store_true", help="one flight only, logging call stacks for every frame")

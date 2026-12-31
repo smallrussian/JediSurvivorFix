@@ -1,0 +1,29 @@
+# 21 - Loading areas earlier, and what the two bursts are
+
+## How the game decides to load an area
+`14389f8f0`, every frame, game thread:
+1. The current area (manager +0x1E0, an FName) changes when the player passes a "door", a box volume (list at manager +0x1D0).
+2. `1438912b0` goes over the doors **of the current area only**. Each door has, per direction, a load distance and an extra keep distance
+   (`1438c05b0`: +0x268/+0x26c from area +0x250 to +0x258, +0x260/+0x264 back). `1438ad7f0` measures the distance from the player to the box.
+   Closer than the load distance: load the area behind. Farther than load + extra: unload. Sum <= 0: keep at any distance.
+3. A door can have a condition (+0x278, tags); while it is not met the door counts as closed. A second one (+0x2c0) allows showing the area.
+4. `14388adf0` requests the levels. Levels needed for the current area that are not ready are "blocking": the world freezes.
+So a freeze means the player got into an area whose door distance was too short, or whose door was closed until the last moment, or
+that has no door from the previous area. The first case can be fixed with more distance; the other two cannot.
+
+## v0.7.6
+- `LoadAheadCm=1000` (live, 0 = stock): both functions are replaced (`src/doors.cpp`), 10 m is added to load and keep distance of every door.
+  With 0 the result is identical to the game's code (200000 random doors, the original run side by side). About 6 ns per door.
+  Fast stretches of the route reach ~9.5 m/s, so 10 m is about 1 s; loading took 0.26-0.40 s. Cost: more areas in memory at once.
+- `O <frame> <area|freeze> <current area> <area behind> <new area> <load below> <keep below> <distance> <ms in range>`: all doors of the
+  area at every area change and freeze. Distance -1 = the door is closed. This tells which of the three cases it is.
+
+## The two bursts of note 20 (logging only in v0.7.6)
+- `1439edd90` is the timer manager: script functions bound to timers. `J <frame> <class:function> <ms> <calls> <longest>`, runs >= 1 ms.
+- `140ff0dd0` -> `140fda270` is the AI spawner's queue. **The loop runs every queued request in the same frame and has no time limit of its own**
+  (the queue has an optional limit function, not looked at). A request that returns false stays queued, so spreading requests over frames is
+  something the queue can already do. `Y <frame> <ms> <queued before> <after>` from 1 ms, and `E <frame> AI_Spawn` per spawn from 0.5 ms.
+  Possible fix: stop after a few ms per frame. If one spawn alone is the long part, that will not help.
+
+## Benchmark
+The order of flights is random; in the 0.7.4 and 0.7.5 sets the "on" flights happened to be first and last. `--first Stock` turns it round.

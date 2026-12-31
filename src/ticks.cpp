@@ -107,10 +107,7 @@ void TickFrameEnd(uint64_t work) {
 
 // Name table entry: 16-bit header (bit 0 = wide, length from bit 6), then the characters. Entries are never freed.
 // Read with ReadProcessMemory so a wrong number cannot crash the game.
-void TickName(uint64_t key, char* out, size_t cap) {
-    const uint32_t kind = (uint32_t)(key >> 32), id = (uint32_t)key;
-    int n = snprintf(out, cap, "%s", kind >= 1 && kind <= (uint32_t)kKinds ? kSlots[kind - 1].kind : "?");
-    if (!id) return;
+void NameText(uint32_t id, char* out, size_t cap) {
     const HANDLE self = GetCurrentProcess();
     uint8_t* block = nullptr;
     uint16_t head = 0;
@@ -121,8 +118,14 @@ void TickName(uint64_t key, char* out, size_t cap) {
         if (!ReadProcessMemory(self, block + 2 * (id & 0xFFFF) + 2, name, len, nullptr)) name[0] = 0;
     }
     for (char* c = name; *c; ++c) if (*c <= ' ' || *c > '~' || *c == '|') *c = '_';
-    if (name[0]) snprintf(out + n, cap - n, ":%s", name);
-    else snprintf(out + n, cap - n, ":#%x", id);
+    if (name[0]) snprintf(out, cap, "%s", name);
+    else snprintf(out, cap, "#%x", id);
+}
+
+void TickName(uint64_t key, char* out, size_t cap) {
+    const uint32_t kind = (uint32_t)(key >> 32), id = (uint32_t)key;
+    int n = snprintf(out, cap, "%s%s", kind >= 1 && kind <= (uint32_t)kKinds ? kSlots[kind - 1].kind : "?", id ? ":" : "");
+    if (id && n > 0 && (size_t)n < cap) NameText(id, out + n, cap - n);
 }
 
 }  // namespace jsfix

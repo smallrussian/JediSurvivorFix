@@ -305,6 +305,7 @@ void StreamExit(uint32_t id, HookRegs*, uint64_t* scratch, uint64_t start, uint6
             s_pause = {mgr, *(void**)mgr, start, CurrentFrame()};
             s_numWaiting = 0;
             FreezeOrder(g_cfg.freezeLoadFirst);
+            DoorsFreeze();
         }
         return;
     }

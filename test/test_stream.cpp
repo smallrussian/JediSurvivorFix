@@ -16,6 +16,7 @@ static EventData last;
 void EmitEvent(const EventData& e) { ++events; last = e; }
 void Logf(const char* fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 bool BuildMatches() { return false; }
+static int doorsLogged = 0; void DoorsFreeze() { ++doorsLogged; }
 void StreamTestGc(const uint8_t* const* engine, const float* period, const uint8_t* pauseFlag);
 void StreamTestFreeze(volatile LONG* unloadFirst);
 void StreamTestInit(double* spc, double* start, double bias, uint32_t id, int kind, int index);
@@ -158,6 +159,7 @@ int main() {
     check("freeze longer than 0.5 s: game's order back", still && unloadFirst == 1);
     manager[0x202] = 0; StreamPauseTick(); g_cfg.freezeLoadFirst = false; begin();
     check("FreezeLoadFirst=0: untouched", unloadFirst == 1); manager[0x202] = 0; StreamPauseTick();
+    check("doors logged at every freeze", doorsLogged > 0);
     g_cfg.freezeLoadFirst = true; begin(); unloadFirst = 5; manager[0x202] = 0; StreamPauseTick();
     check("game set its own value meanwhile: kept", unloadFirst == 5);
     printf(fails ? "FAILED\n" : "ALL PASSED\n");
