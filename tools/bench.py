@@ -27,8 +27,12 @@ except ImportError:
     sys.exit("error: bench/ is empty. Run: git submodule update --init")
 
 RESULTS = ROOT / "bench-results"
-STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,LoadAheadCm=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
+STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,LoadAheadCm=0,FastTagLists=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
 Err = sb.BenchError
+
+# Before each flight the game mod takes the player back along the route (tools/ue4ss-mod/main.lua): allow time for it.
+_wait_event = sb.wait_event
+sb.wait_event = lambda events, run_id, names, timeout, *clock: _wait_event(events, run_id, names, timeout + (60 if "begin" in names else 0), *clock)
 
 
 # ---------------------------------------------------------------- JSFix side
@@ -312,7 +316,7 @@ def run(a):
             "frame_source": "PresentMon" if presentmon else "JSFix engine frames"}
     docs = {m: {**base, "label": f"{a.label} {m}", "mode": m, "runs": []} for m in modes}
     flights = 1 if a.record else (not a.no_first_pass) + a.pairs * len(modes) + (0 if a.no_diagnose else len(modes))
-    print(f"Route {route}: {flights} flights, about {flights * (duration + a.settle + 4) / 60:.0f} min. Frame times: {base['frame_source']}.")
+    print(f"Route {route}: {flights} flights, about {flights * (duration + a.settle + 16) / 60:.0f} min. Frame times: {base['frame_source']}.")
     if not presentmon:
         print("  (put the PresentMon 2.x console exe in bench/ to measure displayed frames and GPU load)")
     print("Switch to the game now and leave mouse and keyboard alone.")

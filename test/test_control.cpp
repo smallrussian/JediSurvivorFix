@@ -91,6 +91,8 @@ int wmain(int argc, wchar_t** argv) {
     check("load distance switches live", g_cfg.loadAheadCm == 0 && Ack().find("LoadAheadCm=0\n") != std::string::npos);
     s_doorsOk = false; Request("id=a2e\nLoadAheadCm=500\n"); ControlPoll(); s_doorsOk = true;
     check("   refused when the doors are not patched", g_cfg.loadAheadCm == 0 && Ack().find("error=LoadAheadCm") != std::string::npos);
+    Request("id=a2h\nFastTagLists=0\n"); ControlPoll();
+    check("tag lists switch live", !g_cfg.fastTagLists && Ack().find("FastTagLists=0\n") != std::string::npos);
     Request("id=a2f\nFreezeLoadFirst=0\nTickProfile=1\nTickReportMs=20\n"); ControlPoll();
     check("freeze order and breakdown switch live", !g_cfg.freezeLoadFirst && g_cfg.tickProfile && g_cfg.tickReportMs == 20 && Ack().find("FreezeLoadFirst=0\nTickProfile=1\nTickReportMs=20\n") != std::string::npos);
     Request("id=a2c\nPauseBudgetMs=0\nEndPlayBatch=0\n"); ControlPoll();

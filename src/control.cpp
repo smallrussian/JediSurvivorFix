@@ -35,6 +35,7 @@ static const Live kLive[] = {
     {"PauseBudgetMs",     nullptr, &Config::pauseBudgetMs, 500, false, false, true},
     {"EndPlayBatch",      nullptr, &Config::endPlayBatch, 100, false, false, true},
     {"RenderTargetPoolMB", nullptr, &Config::renderTargetPoolMB, 4000, false, true},
+    {"FastTagLists",      &Config::fastTagLists, nullptr, 1, false},
     {"KeepUploadMB",      nullptr, &Config::keepUploadMB, 1024, false, false, false, true},
     {"KeepBufferMB",      nullptr, &Config::keepBufferMB, 1024, false, false, false, true},
     {"SampleIntervalUs",  nullptr, &Config::sampleIntervalUs, 1000000, false},
@@ -102,9 +103,9 @@ void ControlPoll() {
     if (!error[0]) {
         Apply(release ? s_ini : c);
         s_active = !release;
-        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u gc_min_period_ms=%u gc_calm_wait_ms=%u freeze_load_first=%d load_ahead_cm=%u tick_profile=%d end_play_batch=%u render_pool_mb=%u keep_upload_mb=%u keep_buffer_mb=%u sample_us=%u threshold_ms=%u%s\n",
+        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u gc_min_period_ms=%u gc_calm_wait_ms=%u freeze_load_first=%d load_ahead_cm=%u tick_profile=%d end_play_batch=%u render_pool_mb=%u fast_tag_lists=%d keep_upload_mb=%u keep_buffer_mb=%u sample_us=%u threshold_ms=%u%s\n",
              (unsigned long long)CurrentFrame(), id, g_cfg.enforceDeadline, g_cfg.maxDeferFrames, g_cfg.maxComponentBatch,
-             g_cfg.pauseBudgetMs, g_cfg.gcMinPeriodMs, g_cfg.gcCalmWaitMs, g_cfg.freezeLoadFirst, g_cfg.loadAheadCm, g_cfg.tickProfile, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB, g_cfg.keepUploadMB, g_cfg.keepBufferMB,
+             g_cfg.pauseBudgetMs, g_cfg.gcMinPeriodMs, g_cfg.gcCalmWaitMs, g_cfg.freezeLoadFirst, g_cfg.loadAheadCm, g_cfg.tickProfile, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB, g_cfg.fastTagLists, g_cfg.keepUploadMB, g_cfg.keepBufferMB,
              g_cfg.sampleIntervalUs, g_cfg.hitchThresholdMs, release ? " released" : "");
     }
     LogFlush();

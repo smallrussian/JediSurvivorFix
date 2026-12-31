@@ -123,3 +123,9 @@
 140ff0dd0	AIDirector::Tick	low	reached from Tickables; ticks its parts +0x128..+0x170
 140fda270	AISpawnQueue::Process	medium	runs every request; a request that returns false stays queued
 140ffe8f0	AISpawnQueue::SpawnOne	high	'[%s] Failed to spawn AI from spawner %s'
+142f80650	FGameplayTagContainer::AppendTags (second copy)	high	same code as 142f80710; only caller is the script function 142f8d250
+142f82ca0	FGameplayTagContainer::FillParentTags	high	clears ParentTags, looks every tag up in the tag manager (146a321c8, map at +0x60), AddUnique of its parents
+142f888d0	FGameplayTagContainer::RemoveTag	high	remove + FillParentTags unless deferred
+1411b8a60	RsGameState::RemoveLevelTag	medium	from script RemoveLevelTag; removes from +0x450, adds to +0x470
+1411a3710	RsGameState::AddLevelTag	medium	from script AddLevelTag; mirror image of 1411b8a60
+144809560	OodleLZ_Decompress	high	error texts; 14 arguments

@@ -21,6 +21,7 @@ struct Config {
     bool     niagaraHook       = true;    // log Niagara GPU buffer reallocations
     // fixes
     bool     fixAppendTags     = true;  // O(N+M) FGameplayTagContainer::AppendTags
+    bool     fastTagLists      = true;  // the same for filling empty lists, the scripts' copy and FillParentTags (live)
     uint32_t bufferPoolMaxAllocKB = 2048; // D3D12 default-buffer pool max sub-allocation (stock 512); 0 = stock
     uint32_t bufferPoolSizeMB  = 16;      // D3D12 default-buffer pool size (stock 8); 0 = stock
     uint32_t readbackMaxAllocKB = 256;    // D3D12 readback-buffer pool max sub-allocation (stock 64); 0 = stock

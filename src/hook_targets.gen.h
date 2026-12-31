@@ -59,6 +59,18 @@ static const HookTarget kHookTargets[] = {
     //   142f80715 mov qword ptr [rsp + 0x10], rbp
     //   142f8071a mov qword ptr [rsp + 0x18], rsi
     {"GameplayTags_AppendTags", 0x2f80710, 1, 15, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18}, 0, {{0,0,0}}, 0x0},
+    // second copy of AppendTags, called by the script function at 0x142F8D250
+    //   142f80650 mov qword ptr [rsp + 8], rbx
+    //   142f80655 mov qword ptr [rsp + 0x10], rbp
+    //   142f8065a mov qword ptr [rsp + 0x18], rsi
+    {"GameplayTags_AppendTags2", 0x2f80650, 1, 15, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18}, 0, {{0,0,0}}, 0x0},
+    // FGameplayTagContainer::FillParentTags: O(N*M) AddUnique of every tag's parents
+    //   142f82ca0 mov qword ptr [rsp + 0x18], rbx
+    //   142f82ca5 mov qword ptr [rsp + 0x20], rbp
+    //   142f82caa push rsi
+    //   142f82cab push r14
+    //   142f82cad push r15
+    {"GameplayTags_FillParents", 0x2f82ca0, 1, 15, {0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x6c, 0x24, 0x20, 0x56, 0x41, 0x56, 0x41, 0x57}, 0, {{0,0,0}}, 0x0},
     // FNiagaraDataBuffer::AllocateGPU: reads fx.NiagaraGPUDataBufferChunkSize; 4 FRWBuffers at +0x60
     //   140e47690 push rbp
     //   140e47692 push rbx

@@ -14,6 +14,12 @@
 // Replacement: identical result (same order, same 8-byte equality as
 // TArray<FGameplayTag>::AddUnique on an 8-byte FName) in O(N+M) using a
 // temporary open-addressing hash set. Small merges keep the linear path.
+//
+// v0.7.7 (FastTagLists, re/notes/22): the choice between the two now also counts the list growing while it is filled.
+// Before, filling an empty list was always done the slow way, and the game does that in every rebuild of its level tags.
+// Two more functions with the same problem are replaced:
+//   0x142F80650  a second copy of AppendTags, called by scripts
+//   0x142F82CA0  FillParentTags: collects the parents of every tag again after one was removed
 #include "jsfix.h"
 #include <cstring>
 #include <initializer_list>
@@ -46,7 +52,7 @@ static inline uint64_t Mix(uint64_t x) {
 // dst must already have capacity for dst->num + src->num.
 static void AppendUnique(TagArray* dst, const uint64_t* src, int32_t srcNum) {
     if (srcNum <= 0) return;
-    const int64_t work = (int64_t)(dst->num > 0 ? dst->num : 1) * srcNum;
+    const int64_t work = (int64_t)(g_cfg.fastTagLists ? dst->num + srcNum : dst->num > 0 ? dst->num : 1) * srcNum;
     if (work <= kLinearLimit) {
         for (int32_t i = 0; i < srcNum; ++i) {
             uint64_t v = src[i];
@@ -123,6 +129,49 @@ static void AppendTagsImpl(TagContainer* self, const TagContainer* other) {
     // Read other's pointers after Reserve: if self == other, Reserve may have moved the data.
     AppendUnique(&self->tags, other->tags.data, other->tags.num);
     AppendUnique(&self->parents, other->parents.data, other->parents.num);
+}
+
+extern "C" void jsfix_AppendTagsScript(TagContainer* self, const TagContainer* other) {
+    static const int id = HookId("GameplayTags_AppendTags2");
+    if (g_cfg.fastTagLists) jsfix_AppendTags(self, other);
+    else ((void (*)(TagContainer*, const TagContainer*))jsfix_trampolines[id])(self, other);
+}
+
+// The tag manager's map: tag -> node with the tag's parents.
+struct TagNodeSlot { uint64_t tag; uint8_t* node; void* refs; int32_t next, bucket; };
+static constexpr uint32_t kTagManager = 0x6A321C8;
+
+static const TagArray* ParentsOf(const uint8_t* mgr, uint64_t tag) {
+    if (*(const int32_t*)(mgr + 0x68) == *(const int32_t*)(mgr + 0x94)) return nullptr;      // map is empty
+    const uint32_t i = (uint32_t)tag, hash = (i >> 16) * 0x80001u + (i & 0xFFFF) + ((i & 0xFFFF) << 16) + ((i & 0xFFFF) >> 4) + (uint32_t)(tag >> 32);
+    auto* buckets = *(const int32_t* const*)(mgr + 0xA0);
+    if (!buckets) buckets = (const int32_t*)(mgr + 0x98);
+    auto* slots = *(const TagNodeSlot* const*)(mgr + 0x60);
+    for (int32_t k = buckets[(int64_t)(int32_t)hash & ((int64_t)*(const int32_t*)(mgr + 0xA8) - 1)]; k != -1; k = slots[k].next)
+        if (slots[k].tag == tag) return slots[k].node ? (const TagArray*)(slots[k].node + 0x18) : nullptr;
+    return nullptr;
+}
+
+extern "C" void jsfix_FillParentTags(TagContainer* self) {
+    static const int id = HookId("GameplayTags_FillParents");
+    const uint8_t* mgr = *(const uint8_t* const*)(g_exeBase + kTagManager);
+    if (!g_cfg.fastTagLists || !mgr || self->tags.num < 8) { ((void (*)(TagContainer*))jsfix_trampolines[id])(self); return; }
+    // gather all parents first, then add them once: same order and same result as adding them tag by tag
+    int64_t total = 0;
+    for (int32_t i = 0; i < self->tags.num; ++i) if (auto* p = ParentsOf(mgr, self->tags.data[i])) total += p->num;
+    auto* all = total && total < (1 << 26) ? (uint64_t*)HeapAlloc(GetProcessHeap(), 0, total * 2 * sizeof(uint64_t)) : nullptr;
+    if (total && !all) { ((void (*)(TagContainer*))jsfix_trampolines[id])(self); return; }
+    int32_t n = 0;
+    for (int32_t i = 0; i < self->tags.num; ++i)
+        if (auto* p = ParentsOf(mgr, self->tags.data[i])) { memcpy(all + n, p->data, p->num * sizeof(uint64_t)); n += p->num; }
+    TagArray unique = {all + total, 0, (int32_t)total};
+    AppendUnique(&unique, all, n);
+    self->parents.num = 0;
+    if (self->parents.max < 0) s_resizeTo(&self->parents, 0, false);
+    Reserve(&self->parents, unique.num);
+    if (unique.num) memcpy(self->parents.data, unique.data, unique.num * sizeof(uint64_t));
+    self->parents.num = unique.num;
+    if (all) HeapFree(GetProcessHeap(), 0, all);
 }
 
 // FIX 2 + 3: D3D12 allocator size limits (re/notes/07)
@@ -416,6 +465,8 @@ void FixesInit(uintptr_t exeBase) {
 
 void* ReplacementFor(const char* hookName) {
     if (!lstrcmpA(hookName, "GameplayTags_AppendTags")) return g_cfg.fixAppendTags ? (void*)&jsfix_AppendTags : nullptr;
+    if (!lstrcmpA(hookName, "GameplayTags_AppendTags2")) return g_cfg.fixAppendTags ? (void*)&jsfix_AppendTagsScript : nullptr;
+    if (!lstrcmpA(hookName, "GameplayTags_FillParents")) return g_cfg.fixAppendTags ? (void*)&jsfix_FillParentTags : nullptr;
     if (!lstrcmpA(hookName, "Door_Distances")) return (void*)&jsfix_DoorDistances;
     if (!lstrcmpA(hookName, "Door_Distance")) return (void*)&jsfix_DoorDistance;
     if (!g_cfg.profilerEnabled) return nullptr;            // the rest only writes log lines
