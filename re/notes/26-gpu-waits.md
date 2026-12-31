@@ -32,6 +32,26 @@ would mostly fix the recording. The long waits of normal flights (note: no stack
 creations ON the render thread account for 217 of 348 (01_Stock), 80 of 229, 82 of 276, 61 of 237 ms; the rest is unexplained,
 including the 44.6 ms frame of 02_JSFix.
 
+## Answer for normal flights (0.7.10, `20261231-141439_v0.7.10-waits`, WaitSampleMs=3, all fixes on)
+Slow frames 26 / 0 / 0 and 25 / 1 / 0 (>= 16.7 / 25 / 33 ms), worst 24.0 and 28.2 ms. 76 waits >= 5 ms, 583 ms in total.
+**Waiting for the graphics card played almost no part.** What fills the time inside `FFrameEndSync::Sync`:
+
+| | waits | ms |
+|---|---|---|
+| the game thread's own work, almost all of it garbage collection (`EngineConditionalGC` = 141ece5b0) | 28 | 241 |
+| render/RHI thread creating memory (>= 40% of the wait) | 31 | 220 |
+| other: ordinary rendering work, worker tasks, waiting for the RHI thread | 17 | 123 |
+
+- Collections run inside Sync (143895710, note 18), so earlier counts of "waiting for the render thread" wrongly included them.
+  The older flights split the same way (0.7.9: 112-145 ms per flight). 13-14 per flight, 5-12 ms each, about every 5 s while loading.
+- Creations on the render thread: 377 of ~750 ms are per-object/per-light shadow maps (AllocateShadowDepthTargets, R16, 32-2048 px),
+  50-58 per flight at the same places in both flights. The pool is always full: 1188-1199 MB at our limit of 1200, so it still evicts.
+- 51 slow frames (>= 16.7 ms) of both flights, first match wins: game logic >= 14 ms 22, garbage collection 13, creations 12, other 4.
+- The snapshots came about every 2 ms, not every 1 ms, and miss the first 3 ms of each wait.
+
+Tool: `tools/long_waits.py [-v N] <flight.log>`.
+
 ## Next
-Time the waits themselves without the sampler: WaitForFence (142273c40), the render thread's wait for the RHI thread, and what the
-RHI thread is doing. 3 hooks are free. Then one flight tells which of these fills the unexplained part.
+1. RenderTargetPoolMB above 1200 (live setting, no build needed): do the shadow map creations stop? Costs video memory.
+2. Why one collection takes 5-12 ms (141ece5b0 / 141ee2930): is the marking spread over worker threads?
+3. Game logic: the largest group of slow frames (notes 20-22).
