@@ -33,8 +33,8 @@ struct Config {
     uint32_t maxDeferFrames    = 4;       // never defer a level more than this many frames in a row
     uint32_t maxComponentBatch = 4;       // cap components per IncrementalUpdateComponents call (0 = stock)
     uint32_t pauseBudgetMs     = 6;       // level work per frame while the game pauses itself to load (stock 500); 0 = stock
-    uint32_t gcMinPeriodMs     = 1000;    // shortest time between garbage collections; level loading waits for them (stock 5000); 0 = stock
-    uint32_t gcCalmWaitMs      = 500;     // hold a collection up to this long for a frame with little work; 0 = stock
+    uint32_t gcMinPeriodMs     = 0;       // shortest time between garbage collections; level loading waits for them (stock 5000); 0 = stock
+    uint32_t gcCalmWaitMs      = 0;       // hold a collection up to this long for a frame with little work; 0 = stock
     uint32_t endPlayBatch      = 10;      // actors shut down between deadline checks when a level is removed (stock 100); 0 = stock
     bool     abTest            = false;   // alternate the streaming changes on/off in random blocks
     uint32_t abBlockSeconds    = 10;

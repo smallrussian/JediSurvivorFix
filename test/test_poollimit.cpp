@@ -145,6 +145,8 @@ int main(int argc, char** argv) {
             LoadLimitsPoll();
             check("defaults: 6 ms, 10 actors", budget() == 6.f && batch(10));
             auto period = [&] { float v; memcpy(&v, base + 0x650D350, 4); return v; };
+            check("GC period is stock by default", period() == 5.f);
+            g_cfg.gcMinPeriodMs = 1000; LoadLimitsPoll();
             check("GC period 5 s -> 1 s", period() == 1.f);
             g_cfg.gcMinPeriodMs = 9000; LoadLimitsPoll();
             check("GC period is never raised", period() == 5.f);

@@ -49,5 +49,5 @@ Whole-flight numbers overlap between off and on. Disassembly scripts ran on the 
 The 76 ms frame at 20.6 s in "on 1" is one 16 MB block creation (75 ms, render thread): note 17, not this fix.
 
 ## Open
-Why the needed levels are requested so late. Not known: when the request is made, and how much of the wait is disk loading.
+What the freeze spends its time on: note 19. Still open: why the needed levels are requested so late.
 Not recommended: refusing the pause, since the player could reach an area with no floor.

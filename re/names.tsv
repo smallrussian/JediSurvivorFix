@@ -102,3 +102,7 @@
 14389cbe0	URsStreamingManager::TryCollectNow	high	vtable +0x360; false while GEngine+0xAB8 (s since last GC) < rs.Streaming.MinGarbageCollectPeriod and no streaming pause
 14389ecc0	FRsStreamingLevel state 1: start load	medium	does nothing while manager bGCRequested (+0x207) and no GC blockers (+0xD0), unless a streaming pause is active
 14388fe30	(level step sets bGCRequested)	low	manager+0x207 = 1
+14388ad30	streaming level sort order (a before b)	high	root levels, then +0x280, then unload/load order if rs.streaming.AlwaysUnloadBeforeLoading, else +0x290 (wanted state) descending
+14388c030	URsStreamingManager::AddBlockingLevel	high	adds to blocking list +0xD8 (count +0xE0) and marks its dependencies blocking too
+143897220	URsStreamingManager::RemoveBlockingLevel	high	called when a blocking level reached its state
+143878b90	FRsStreamingLevel::CurrentState	high	follows +0x180 to the shared owner, returns +0x128
