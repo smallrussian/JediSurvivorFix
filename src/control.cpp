@@ -101,8 +101,8 @@ void ControlPoll() {
     if (error[0]) fprintf(f, "error=%s\n", error);
     fprintf(f, "log=%s\nframe=%llu\n", s_logName, (unsigned long long)CurrentFrame());
     for (const Live& l : kLive) fprintf(f, "%s=%u\n", l.key, l.b ? (unsigned)(g_cfg.*l.b) : g_cfg.*l.u);
-    fprintf(f, "FastAppendTags=%d\nBufferPoolMaxAllocKB=%u\nBufferPoolSizeMB=%u\nUploadPageSizeMB=%u\n",
-            g_cfg.fixAppendTags, g_cfg.bufferPoolMaxAllocKB, g_cfg.bufferPoolSizeMB, g_cfg.uploadPageSizeMB);
+    fprintf(f, "FastAppendTags=%d\nBufferPoolMaxAllocKB=%u\nBufferPoolSizeMB=%u\nUploadPageSizeMB=%u\nReadbackMaxAllocKB=%u\n",
+            g_cfg.fixAppendTags, g_cfg.bufferPoolMaxAllocKB, g_cfg.bufferPoolSizeMB, g_cfg.uploadPageSizeMB, g_cfg.readbackMaxAllocKB);
     fclose(f);
     MoveFileExW(s_ackTmp, s_ack, MOVEFILE_REPLACE_EXISTING);
 }

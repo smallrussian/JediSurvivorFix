@@ -35,6 +35,13 @@ it and each gets its own committed resource: the same fault as the upload/defaul
 Not known: what reads them back, or why only two of the four flights checked had them (02_Stock was not checked).
 The 16 MB upload pages rarely fall near a slow frame, so changing UploadPageSizeMB is no longer the next step (corrects note 14).
 
+## Fix (v0.7.1)
+`[Fixes] ReadbackMaxAllocKB=256` (0 = stock 64): the immediate at 142208188 in the pool constructor, applied at start-up.
+The buffers are made by 142213610 (debug name "StagedRead", a copy to a staging buffer). It has the pool allocator inlined and
+checks the same limit field (+0x34), then falls back to a committed buffer. Requests grew by ~400 bytes from one to the next, and
+each larger size makes a new buffer. Readback pools are 4 MB, so 256 KB fits. Checked in `test/test_poollimit.cpp`.
+Not yet run in the game. Success = no 64-128 KB readback creations on the RHI thread; compare slow frames too.
+
 ## Next
-1. Raise the readback pool's allocation limit from 64 KB to 256 KB.
+1. Fly the route with v0.7.1 (needs a restart: this limit cannot be switched live).
 2. Name the scripts behind the Blueprint cost in slow frames.

@@ -21,6 +21,7 @@ struct Config {
     bool     fixAppendTags     = true;  // O(N+M) FGameplayTagContainer::AppendTags
     uint32_t bufferPoolMaxAllocKB = 2048; // D3D12 default-buffer pool max sub-allocation (stock 512); 0 = stock
     uint32_t bufferPoolSizeMB  = 16;      // D3D12 default-buffer pool size (stock 8); 0 = stock
+    uint32_t readbackMaxAllocKB = 256;    // D3D12 readback-buffer pool max sub-allocation (stock 64); 0 = stock
     uint32_t uploadPageSizeMB  = 16;      // D3D12 upload fast-allocator page size (stock 4); 0 = stock
     uint32_t renderTargetPoolMB = 1200;   // keep at least this much in the render target pool; 0 = stock limit
     // streaming (stream.cpp)

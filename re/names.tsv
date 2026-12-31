@@ -86,3 +86,4 @@
 141dd2ff0	UClass::FindFunctionByName	medium	per-class map, then SRW-locked super map; searched by name
 141c14ce0	FTaskGraphImplementation::QueueTask	low	own time is SetEvent waking workers
 14209dc20	FSlateApplication::Tick	medium	string "Tick", called from FEngineLoop::Tick outside the world
+142213610	FD3D12CommandContext::RHICopyToStagingBuffer	medium	names its buffer L"StagedRead"; readback pool allocation inlined

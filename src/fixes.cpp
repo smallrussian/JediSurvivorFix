@@ -145,6 +145,9 @@ struct ImmPatch {
 };
 static const ImmPatch kBufferPoolMaxAlloc = {"BufferPoolMaxAlloc", 0x220817F, 5, 1, {0xB8, 0x00, 0x00, 0x08, 0x00}, 0x80000};
 static const ImmPatch kBufferPoolSize = {"BufferPoolSize", 0x22081C0, 5, 1, {0xB8, 0x00, 0x00, 0x80, 0x00}, 0x800000};
+// Readback pool (heap type 3), same constructor: mov ecx, 0x10000 / cmp r14d, 3 / cmove eax, ecx. Its pools are 4 MB.
+// "StagedRead" copies of ~90 KB just missed 64 KB: up to 23 ms each on the RHI thread (re/notes/15).
+static const ImmPatch kReadbackMaxAlloc = {"ReadbackMaxAlloc", 0x2208188, 5, 1, {0xB9, 0x00, 0x00, 0x01, 0x00}, 0x10000};
 static const ImmPatch kUploadPageSize = {"UploadPageSize", 0x22000D9, 11, 7,
                                          {0x41, 0xC7, 0x86, 0xA8, 0x07, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00}, 0x400000};
 
@@ -177,6 +180,11 @@ void ApplyAllocatorFixes(uintptr_t exeBase) {
             if (maxAlloc != kBufferPoolMaxAlloc.stock) ApplyImm(exeBase, kBufferPoolMaxAlloc, maxAlloc);
             if (poolSize != kBufferPoolSize.stock) ApplyImm(exeBase, kBufferPoolSize, poolSize);
         }
+    }
+    const uint32_t readback = g_cfg.readbackMaxAllocKB * 1024u;
+    if (readback && readback != kReadbackMaxAlloc.stock) {
+        if (!IsPow2(readback) || g_cfg.readbackMaxAllocKB > 4096) Logf("fix: ReadbackMaxAllocKB rejected (power of two, <= 4096)\n");
+        else ApplyImm(exeBase, kReadbackMaxAlloc, readback);
     }
     if (pageSize && pageSize != kUploadPageSize.stock) {
         if (!IsPow2(pageSize) || pageSize > (64u << 20)) Logf("fix: UploadPageSizeMB rejected (power of two, <= 64)\n");

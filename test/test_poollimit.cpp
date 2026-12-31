@@ -1,4 +1,4 @@
-// Render target pool limit: runs the patched instructions, then checks the patch on the real exe
+// Memory pool limits. Render target pool: runs the patched instructions, then checks the patch on the real exe
 // (mapped as an image, nothing in it runs).  usage: test_poollimit [JediSurvivor.exe]
 #include "../src/jsfix.h"
 #include <cstdarg>
@@ -40,6 +40,21 @@ int main(int argc, char** argv) {
             ApplyRenderPoolFix((uintptr_t)e);
             auto* s = (uint8_t*)e + 0x2E0AE83;
             check("exe site patched, next instruction intact", s[0] == 0xE9 && s[12] == 0x90 && s[13] == 0x8B && s[14] == 0x73 && s[15] == 0x28);
+            // D3D12 pool limits: immediates in the pool constructor
+            auto rb = [&] { uint32_t v; memcpy(&v, (uint8_t*)e + 0x2208189, 4); return v; };
+            check("readback limit starts at 64 KB", rb() == 0x10000);
+            g_cfg.readbackMaxAllocKB = 100;
+            g_cfg.bufferPoolMaxAllocKB = 3000;                     // both invalid: not powers of two
+            ApplyAllocatorFixes((uintptr_t)e);
+            check("invalid sizes change nothing", rb() == 0x10000);
+            g_cfg.readbackMaxAllocKB = 0;
+            ApplyAllocatorFixes((uintptr_t)e);
+            check("0 = stock", rb() == 0x10000);
+            g_cfg = Config();
+            ApplyAllocatorFixes((uintptr_t)e);
+            // mov ecx, 0x40000; cmp r14d, 3; cmove eax, ecx
+            const uint8_t want[] = {0xB9, 0, 0, 4, 0, 0x41, 0x83, 0xFE, 3, 0x0F, 0x44, 0xC1};
+            check("readback limit is 256 KB, code around it intact", !memcmp((uint8_t*)e + 0x2208188, want, sizeof want));
         }
     }
     printf(fails ? "FAILED\n" : "ALL PASSED\n");
