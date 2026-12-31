@@ -40,8 +40,27 @@ The 16 MB upload pages rarely fall near a slow frame, so changing UploadPageSize
 The buffers are made by 142213610 (debug name "StagedRead", a copy to a staging buffer). It has the pool allocator inlined and
 checks the same limit field (+0x34), then falls back to a committed buffer. Requests grew by ~400 bytes from one to the next, and
 each larger size makes a new buffer. Readback pools are 4 MB, so 256 KB fits. Checked in `test/test_poollimit.cpp`.
-Not yet run in the game. Success = no 64-128 KB readback creations on the RHI thread; compare slow frames too.
+
+## Result in the game (v0.7.1)
+Same route, stacks recorded for every frame. `20261230-210406_v0.7.1-record1`, `20261230-210605_v0.7.1-record2`.
+
+| | 0.7.0 record | 0.7.1 record 1 | 0.7.1 record 2 |
+|---|---|---|---|
+| 64-128 KB readback buffers | 73 (380 ms) | 0 | 0 |
+| engine frames >= 16.7 ms | 61 | 34 | 38 |
+| of those, waiting >= 5 ms for the render thread | 31 | 14 | 15 |
+| hitches (bench definition) | 79 | 63 | 38 |
+| waiting, ms per minute | 646 | 539 | 344 |
+| average fps / 1% low | 112.9 / 46.3 | 122.7 / 48.6 | 118.4 / 50.9 |
+| textures created on the render thread | 117 (480 ms) | 107 (403 ms) | 46 (147 ms) |
+
+Caveats: separate game sessions, one flight before the fix, and both new flights are marked "game was paused". The fix explains
+the missing buffers; it does not by itself explain the rest (0.7.0 flights without these buffers existed too).
+
+## Remaining driver stall
+The submission thread stalls inside nvwgf2umx -> D3D12Core -> kernel under 1422130c0, called at the start of render passes
+(14221bef0): it clears colour and depth targets (`RHIClearMRT`-like). 34 / 17 / 2 frames had 3 or more samples there.
 
 ## Next
-1. Fly the route with v0.7.1 (needs a restart: this limit cannot be switched live).
+1. Create the common shadow map sizes ahead of time instead of mid-frame.
 2. Name the scripts behind the Blueprint cost in slow frames.
