@@ -135,3 +135,10 @@
 1435a9e30	FGPUSkinCache::EndBatchDispatch	high	dispatches, updates ray tracing geometry, empties the list
 1435a7d30	FGPUSkinCache::DispatchUpdateSkinning	medium	skinning compute shader for one section
 1435a7400	FGPUSkinCache::DispatchUpdateSkinTangents	high	"SkinTangentIntermediate"
+142205390	FD3D12 texture pool AllocateTexture	high	plain textures into pooled blocks, else committed resource (note 24)
+142204590	FD3D12 texture pool: slot by size	high	finds or creates the list for this slot size (note 24)
+1422049a0	FD3D12 texture pool list: take slot	high	creates a block under the list lock when none has room (note 24)
+142207e30	FD3D12 texture pool list: new block	high	CreateHeap (note 24)
+142209c30	FD3D12 texture pool: free slot	high	queued with the frame fence (note 24)
+142206110	FD3D12 texture pool CleanUpAllocations	high	end of frame, passes on finished batches (note 24)
+1421f8810	FD3D12 texture pool: return slots	high	destroys a block as soon as it is empty (note 24)
