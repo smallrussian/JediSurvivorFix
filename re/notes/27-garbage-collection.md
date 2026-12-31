@@ -12,10 +12,10 @@ Data: 59 collections with game-thread snapshots (`tools/gc_phases.py`, all recor
 | rest | listeners, small steps |
 
 ## How the marking uses the helpers
-- N = 141d63540: logical processors - 2, or cores - 1 without SMT, at most 26. The thread list of a crash report confirms N on this PC.
+- N = 141d63540: logical processors - 2, or cores - 1 without SMT, at most 26. On this PC N = 14 (crash report of 2026-12-31 lists 14 threads of each set).
 - The game has 3 sets of N threads: HP (EThreadPriority 5), NP (2, below normal), BP (4, lowest).
 - 141ecef00 always starts **2 x N jobs: N on HP and N on NP**, with the same task priority, and returns only when all have finished.
-  With N = 14 that is 28 jobs on 8 cores.
+  That is 28 jobs on 8 cores.
 - Between counting and starting there is a call to the engine's platform hook (141ecef96: pointers to both counts and both job types).
   It is empty on Windows (140a4ae40, a shared `ret`), so only the call site may be patched.
 
