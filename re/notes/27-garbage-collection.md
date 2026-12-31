@@ -36,3 +36,29 @@ Not chosen: collecting less often (longer loading holds, note 18; dead objects s
 ## What was behind the other slow frames (0.7.10 flights, 51 frames >= 16.7 ms)
 Garbage collection 13, creating graphics memory 12, unclear 4. Game logic 22: enemies being spawned in the frame 13
 (2.4-8.4 ms of it), one expensive timer 5 (random event check 3 x 8-11 ms, BP_Hub StartHub 8.3, bird flock 5.1), purging objects 1, unknown 3.
+
+## Result of 0.7.11 (`20261231-151837_v0.7.11-gc-jobs-repeat`): GcMarkJobs=1 is not worth it, stays 0
+(The first set, 20261231-144543, is invalid: another session was compiling on this PC.) Order 0, 1, 1, 0.
+
+| | stock 1 | 14 jobs | 14 jobs | stock 2 |
+|---|---|---|---|---|
+| frames >= 16.7 / > 25 ms | 17 / 0 | 8 / 0 | 10 / 0 | 11 / 0 |
+| of the slow ones, with a collection | 6 | 3 | 6 | 6 |
+| worst frame ms | 24.3 | 21.1 | 24.7 | 24.1 |
+| marking, median ms | 4.13 | 3.93 | 4.11 | 4.56 |
+| whole collection, median ms | 7.50 | 7.52 | 7.58 | 7.36 |
+
+- **The idea was wrong.** Late jobs are rare, and the last job ends only 0.1-0.2 ms after the middle one. All jobs share one pool of work, so a job that
+  does not get a processor holds nobody up. Marking is real work: about 48-50 ms of processor time spread over 11-12 of 16 logical processors.
+- The first stock flight has more slow frames, but not more with a collection: no proof for the setting. GcMarkJobs=2 was not flown.
+
+## Where the differences between collections come from
+Marking is nearly constant (3.5-5.8 ms). The rest varies from 1.0 to 12.8 ms and makes the long ones (14-17 ms, at 21.8 s in all four flights
+and 75.8 s in one). Snapshots of 5 older long ones (>= 10 ms) against 45 short ones: names tables 2.2 / 0.6 ms (141dc3340), preparing
+unloaded levels 1.9 / 0.4 ms (1438961e0). Both probably grow with how much was unloaded; five is a small number.
+
+46 slow frames of these four flights: collection 21, characters being spawned 9, creating graphics memory 4, one script 4, unclear 8.
+15 of the 21 are less than 2 ms over 16.7, so moving 2 ms out of the collection frame could be enough for them (best case).
+
+## Next
+Can the preparing of unloaded levels run in earlier frames, a few levels at a time, and what in the name table step is slow?
