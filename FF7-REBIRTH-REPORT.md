@@ -135,7 +135,8 @@ None of these is built or tested. Best first.
 | 5 | Ask for areas earlier, by distance | Very large | Would spread the loading before doors | Memory; depends on Jedi's level data |
 
 Idea 1 rests on our own recording; Rebirth does not do it. **Dropped:** turning off the two clean-up settings (section 4.4). Not worth copying:
-the 64 KB buffer limit. Not realistic in a mod: mapped buffers, DirectStorage and the environment renderer.
+the 64 KB buffer limit. Mapped buffers, DirectStorage and the environment renderer are possible
+in a mod, but large jobs: see `PLAN-REBIRTH-STYLE.md`.
 
 ## 7. Not settled
 

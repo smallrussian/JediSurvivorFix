@@ -49,7 +49,8 @@ Ranking and effort: `FF7-REBIRTH-REPORT.md`.
    second option, but it helps only if destroying is slow. Our measurements are of creating.
 4. **Actor start-up in batches with a clock check**. Needs a hook in Jedi's AddToWorld; order of start-up must stay the same.
 5. **Request areas earlier** (distance plus margin). Largest change; depends on Jedi's level data and memory.
-Not worth copying: Rebirth's 64 KB buffer limit. Out of reach for a mod: mapped buffers, DirectStorage, the environment renderer.
+Not worth copying: Rebirth's 64 KB buffer limit. Possible in a mod but large: mapped buffers,
+DirectStorage, the environment renderer (`PLAN-REBIRTH-STYLE.md`).
 
 ## Not settled
 - How Rebirth avoids the cost of buffers above 64 KB. Mapped buffers may be part of it.
