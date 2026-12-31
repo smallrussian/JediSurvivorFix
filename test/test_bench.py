@@ -81,7 +81,8 @@ class EndToEnd(unittest.TestCase):
             time.sleep(duration)
             return t0, (sb.qpc_ms() - t0) / 1000, 100, self.paused, "RT=true"
         for p in (mock.patch.object(sb, "CONFIG", cfg), mock.patch.object(sb, "one_flight", flight),
-                  mock.patch.object(bench, "RESULTS", self.dir / "results")):
+                  mock.patch.object(bench, "RESULTS", self.dir / "results"),
+                  mock.patch.object(bench.memwatch, "newest", lambda exe: (os.getpid(), bench.memwatch.k32.OpenProcess(0x1000, False, os.getpid())))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -108,6 +109,9 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("render thread: ", (out / "diagnose_JSFix.txt").read_text("utf-8"))
         html = (out / "report.html").read_text("utf-8")
         self.assertIn("pair by pair", html)
+        self.assertIn("Memory per flight, MB", html)
+        self.assertGreater(fixed["runs"][0]["memory"]["ram_private"]["avg"], 5)
+        self.assertTrue((out / "01_JSFix_memory.csv").read_text("utf-8").startswith("seconds,ram_private_mb,"))
         self.assertIn("higher in every pair", html)
         self.assertIn("engine frames from JSFix", html)
         self.assertNotIn("<b>", html)
@@ -127,11 +131,24 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(names[1][3:], names[2][3:])
         self.assertTrue((out / "report.html").exists())
 
+    def test_memory_follows_the_process(self):
+        with bench.memwatch.MemWatch("JediSurvivor.exe", time.monotonic, 0.1) as m:
+            time.sleep(0.4)
+            block = bytearray(300 << 20)
+            time.sleep(0.4)
+        rows = [r["ram_private"] for _, r in m.rows]
+        self.assertTrue(280 < rows[-1] - rows[0] < 340, rows)
+        self.assertEqual(len(block), 300 << 20)
+        with mock.patch.object(bench.memwatch, "newest", lambda exe: (None, None)):     # game not found: no rows, no error
+            with bench.memwatch.MemWatch("JediSurvivor.exe", time.monotonic, 0.1) as m:
+                pass
+        self.assertEqual((m.rows, bench.memwatch.summary(m.rows)), ([], {}))
+
     def test_record(self):
         with contextlib.redirect_stdout(io.StringIO()):
             bench.run(self.args(record=True))
         out = next((self.dir / "results").iterdir())
-        self.assertEqual({p.name for p in out.iterdir()}, {"record.log", "record.json"})
+        self.assertEqual({p.name for p in out.iterdir()}, {"record.log", "record.json", "record_memory.csv"})
         self.assertIn("\nSR ", (out / "record.log").read_text("utf-8"))
         log = (self.js / "hitches_test.log").read_text("utf-8")
         self.assertIn("threshold_ms=0", log)

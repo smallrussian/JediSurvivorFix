@@ -32,3 +32,18 @@ The order of flights is random; in the 0.7.4 and 0.7.5 sets the "on" flights hap
 2026-12-30: the game was closed at 23:37 and its process stayed, with a single thread in the state "suspended". The stack sampler suspends
 threads for a few microseconds; if the process ends in that moment, the sampler is gone and nobody resumes the thread. Not proven, but
 nothing else is known to suspend threads. Now no samples are taken once the game's exit flag (0x1468DD987, main loop) is set.
+
+## Crash in our own DLL (all versions up to the first 0.7.6 build), fixed
+`crash_2026_12_30_22_26_05*.dmp` (0.7.4): access violation in `version.dll+0x3804` = `RefreshModules`, reading +0x3C of a DLL header. The last
+frame is 22:26:05.247, the dump 22:26:05.26, so **that session was ended by our crash**, not closed normally as noted before.
+The profiler read the headers of all listed DLLs directly; if one was unloaded in between, the read failed. Now the headers are read with
+ReadProcessMemory and Windows reports every load and unload (`LdrRegisterDllNotification`), which also keeps the list current.
+`test/test_modules.cpp`: old code crashes, new code does 76000 refreshes during 30000 loads.
+
+## 23:54 session (first 0.7.6 build)
+One frame, then an orderly shutdown (UE4SS unhooked itself, no dump). Not a crash; closed by the user or by the game itself, perhaps because the
+stuck older process was still there. Unknown.
+
+## Memory per flight
+`tools/bench.py` records RAM and VRAM twice a second (`tools/memwatch.py`, 0.4 ms per sample, outside the game): `<flight>_memory.csv`, a
+summary in result.json and a table in the report. With two game processes the newest one is measured.

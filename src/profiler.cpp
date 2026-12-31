@@ -180,20 +180,35 @@ struct Module {
 static constexpr int kMaxModules = 512;
 static Module s_mods[kMaxModules];
 static int s_nmods = 0;
-static bool s_modsDirty = true;
+static std::atomic<bool> s_modsDirty{true};
+
+// Windows reports every DLL load and unload here (loader lock held, so only a flag is set).
+static void CALLBACK OnDllChange(ULONG, const void*, void*) { s_modsDirty = true; }
+static void WatchModules() {
+    using Register = LONG (NTAPI*)(ULONG, void (CALLBACK*)(ULONG, const void*, void*), void*, void**);
+    static void* cookie = nullptr;
+    if (auto reg = (Register)GetProcAddress(GetModuleHandleA("ntdll.dll"), "LdrRegisterDllNotification")) reg(0, OnDllChange, nullptr, &cookie);
+}
 
 static void RefreshModules() {
     HMODULE hm[kMaxModules];
     DWORD need = 0;
     if (!EnumProcessModules(GetCurrentProcess(), hm, sizeof hm, &need)) return;
     int n = std::min<int>(need / sizeof(HMODULE), kMaxModules);
-    int old = s_nmods;
+    s_modsDirty = false;                          // before reading: a change from here on asks for another refresh
+    static uint64_t oldList = 0;
+    uint64_t list = 1469598103934665603ull;
     s_nmods = 0;
     for (int i = 0; i < n; ++i) {
         auto* b = (uint8_t*)hm[i];
-        auto* dos = (IMAGE_DOS_HEADER*)b;
-        auto* nt = (IMAGE_NT_HEADERS64*)(b + dos->e_lfanew);
+        // A DLL can be unloaded while this runs, and reading it directly then crashed the game (re/notes/21).
+        IMAGE_DOS_HEADER dos;
+        IMAGE_NT_HEADERS64 hdr, *nt = &hdr;
+        const HANDLE self = GetCurrentProcess();
+        if (!ReadProcessMemory(self, b, &dos, sizeof dos, nullptr) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+            !ReadProcessMemory(self, b + dos.e_lfanew, &hdr, sizeof hdr, nullptr) || hdr.Signature != IMAGE_NT_SIGNATURE) continue;
         Module& m = s_mods[s_nmods++];
+        list = (list ^ (uintptr_t)b ^ nt->FileHeader.TimeDateStamp) * 1099511628211ull;
         m.base = (uintptr_t)b;
         m.end = m.base + nt->OptionalHeader.SizeOfImage;
         auto& dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
@@ -204,13 +219,13 @@ static void RefreshModules() {
         lstrcpynA(m.name, path, sizeof m.name);
     }
     std::sort(s_mods, s_mods + s_nmods, [](const Module& a, const Module& b) { return a.base < b.base; });
-    if (s_nmods != old) {
+    if (list != oldList) {
+        oldList = list;
         Logf("M-RESET\n");
         for (int i = 0; i < s_nmods; ++i)
             Logf("M %d %s %llx %llx\n", i, s_mods[i].name, (unsigned long long)s_mods[i].base,
                  (unsigned long long)(s_mods[i].end - s_mods[i].base));
     }
-    s_modsDirty = false;
 }
 
 static int FindModule(uintptr_t pc) {
@@ -609,6 +624,7 @@ void ProfilerStart() {
     s_samples = (Sample*)VirtualAlloc(nullptr, sizeof(Sample) * kSampleRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     s_events = (EventSlot*)VirtualAlloc(nullptr, sizeof(EventSlot) * kEventRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!s_samples || !s_events) return;
+    WatchModules();
     s_run = true;
     s_thread = CreateThread(nullptr, 0, SamplerMain, nullptr, 0, nullptr);
 }

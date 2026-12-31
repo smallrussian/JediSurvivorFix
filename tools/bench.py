@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import memwatch  # noqa: E402  (same folder)
 sys.path.insert(0, str(ROOT / "bench"))
 try:
     import survivorbench as sb  # noqa: E402
@@ -232,13 +233,19 @@ def fly(ctx, name, values, profiled, stacks_from_ms=16):
     raw = out / f"{name}.csv"
     proc = sb.start_capture(ctx["presentmon"], ctx["exe"], raw) if ctx["presentmon"] else None
     try:
-        began, elapsed, ticks, paused, game = sb.one_flight(ctx["mod"], ctx["route"], ctx["settle"], ctx["duration"])
+        with memwatch.MemWatch(ctx["exe"], sb.qpc_ms) as mem:
+            began, elapsed, ticks, paused, game = sb.one_flight(ctx["mod"], ctx["route"], ctx["settle"], ctx["duration"])
         time.sleep(0.5)
     finally:
         if proc:
             sb.stop_capture(ctx["presentmon"], proc)
     lines = jsfix.window(began, began + elapsed * 1000)
     (out / f"{name}.log").write_text("\n".join(jsfix.startup + lines) + "\n", "utf-8")
+    memory = [(t, r) for t, r in mem.rows if 0 <= t - began <= elapsed * 1000]
+    if memory:
+        keys = [k for k, _ in memwatch.FIELDS]
+        (out / f"{name}_memory.csv").write_text("seconds," + ",".join(f"{k}_mb" for k in keys) + "\n" + "".join(
+            f"{(t - began) / 1000:.2f}," + ",".join(f"{r[k]:.0f}" if k in r else "" for k in keys) + "\n" for t, r in memory), "utf-8")
     eng = parse(lines)
     if proc:
         frames = [((t - began) / 1000, ms, gpu) for t, ms, gpu in sb.read_presentmon(raw) if 0 <= t - began <= elapsed * 1000]
@@ -256,13 +263,15 @@ def fly(ctx, name, values, profiled, stacks_from_ms=16):
     rec = {"name": name, "valid": not problems, "problems": problems,
            "settings": ";".join([game] + [f"JSFix.{k}={v}" for k, v in sorted(shown.items())]),
            "stats": sb.analyse(frames, ticks, elapsed, ctx["sections"]) if frames else None,
-           "engine": engine_metrics(eng), "causes": []}
+           "engine": engine_metrics(eng), "memory": memwatch.summary(memory), "causes": []}
     for t, ms in rec["stats"]["hitches"] if frames else []:
         cause, cost, frame = explain(eng, began + t * 1000, ms)
         rec["causes"].append({"t": t, "ms": ms, "cause": cause, "cause_ms": round(cost, 1), "frame": frame})
     s = rec["stats"]
     print(f"  {name:22s} " + (f"{s['avg_fps']:6.1f} fps, 1% low {s['low1_fps']:6.1f}, {len(s['hitches']):3d} hitches" if s else "no frames")
           + (f", {len(pauses)} loading freezes ({sum(v['pause'] for v in pauses) / 1000:.2f} s)" if pauses else "")
+          + "".join(f", {n} {rec['memory'][k]['avg'] / 1024:.1f} GB (max {rec['memory'][k]['max'] / 1024:.1f})"
+                    for k, n in (("ram_private", "RAM"), ("vram", "VRAM")) if k in rec["memory"])
           + (f"  INVALID: {', '.join(problems)}" if problems else ""), flush=True)
     return rec
 
@@ -428,6 +437,13 @@ def write_report(docs, path):
             extra += ("<h2>Stock against JSFix, pair by pair</h2>" + table(("Metric", "Stock", "JSFix", "Difference", "Range over pairs", "Verdict"), rows)
                       + "<p class=dim>Both modes flew in the same session, in random order within each pair. With 3 pairs, chance alone "
                       "makes all three agree 1 time in 4, so use 6 or more pairs before relying on a verdict.</p>")
+    runs = [(d["label"], r) for d in docs for r in d["runs"] if r.get("memory")]
+    if runs:
+        cell = lambda r, k: "{avg:,} (max {max:,})".format(**r["memory"][k]) if k in r["memory"] else "-"
+        extra += ("<h2>Memory per flight, MB</h2>" + table(("Result", "Flight", *(n for _, n in memwatch.FIELDS)),
+                  [(label, r["name"], *(cell(r, k) for k, _ in memwatch.FIELDS)) for label, r in runs], 2)
+                  + "<p class=dim>Average over the flight, sampled twice a second. Memory left over from one flight can still count in the next, "
+                  "so compare flights at the same place in the order.</p>")
     rows = cause_rows(docs)
     if rows:
         extra += ("<h2>Why the repeating hitches happen</h2>" + table(("Result", "Section", "Time on route", "Worst", "Seen in", "Largest timed cause"), rows, 2)
