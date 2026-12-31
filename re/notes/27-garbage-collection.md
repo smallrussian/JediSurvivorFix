@@ -24,7 +24,15 @@ A job on a below-normal thread may start late or be pushed off its core, and the
 share locks. Fewer jobs, HP only, may finish sooner. It could also be slower: then the marking itself is the limit.
 **The helpers have never been sampled, so what they do during the 4.6 ms is unknown.**
 
-## Test for 0.7.11
-Patch the call at 141ecef96; live keys for the number of HP and NP jobs (stock = N and N). Snapshot the helper threads during
-collections. Compare collection length and slow frames. No video memory needed; the count follows the CPU.
+## Built in 0.7.11 (`src/gcmark.cpp`), off by default until measured
+`GcMarkJobs` (live): 0 = stock, 1 = only the N higher-priority jobs, 2 = the same, at most cores - 1. No memory cost.
+Three calls are redirected: 141ec8a74 (the marking), 141ecef96 (platform hook, sets the counts), 141ed8385 (body of a job, 141ed5f90).
+Every job is timed instead of taking snapshots of the helpers, which would slow them down:
+- `GC <frame> <start> <ms marking> <GcMarkJobs> <higher> <below-normal jobs> <objects>`
+- `GJ <frame> <job> <h|n> <ms after the marking began> <ms> <% of that on a processor>`; report: `tools/gc_jobs.py <flight.log>`
+Test: `test/test_gcmark.cpp`; all offline tests: `test/run_all.sh`. Flights: 0, 1, 1, 0 with everything else the same.
 Not chosen: collecting less often (longer loading holds, note 18; dead objects stay in memory longer).
+
+## What was behind the other slow frames (0.7.10 flights, 51 frames >= 16.7 ms)
+Garbage collection 13, creating graphics memory 12, unclear 4. Game logic 22: enemies being spawned in the frame 13
+(2.4-8.4 ms of it), one expensive timer 5 (random event check 3 x 8-11 ms, BP_Hub StartHub 8.3, bird flock 5.1), purging objects 1, unknown 3.

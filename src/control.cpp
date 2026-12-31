@@ -21,7 +21,7 @@ static char s_logName[64];
 static Config s_ini;                 // as loaded from JSFix.ini
 static bool s_ready = false, s_active = false;
 
-struct Live { const char* key; bool Config::*b; uint32_t Config::*u; uint32_t max; bool needsStream; bool needsPool = false; bool needsLimits = false; bool needsBlocks = false; bool needsDoors = false; bool needsTextures = false; };
+struct Live { const char* key; bool Config::*b; uint32_t Config::*u; uint32_t max; bool needsStream; bool needsPool = false; bool needsLimits = false; bool needsBlocks = false; bool needsDoors = false; bool needsTextures = false; bool needsMark = false; };
 static const Live kLive[] = {
     {"EnforceDeadline",   &Config::enforceDeadline, nullptr, 1, true},
     {"MaxDeferFrames",    nullptr, &Config::maxDeferFrames, 1000, true},
@@ -39,6 +39,7 @@ static const Live kLive[] = {
     {"KeepUploadMB",      nullptr, &Config::keepUploadMB, 1024, false, false, false, true},
     {"KeepBufferMB",      nullptr, &Config::keepBufferMB, 1024, false, false, false, true},
     {"KeepTextureMB",     nullptr, &Config::keepTextureMB, 4096, false, false, false, false, false, true},
+    {"GcMarkJobs",        nullptr, &Config::gcMarkJobs, 2, false, false, false, false, false, false, true},
     {"WaitSampleMs",      nullptr, &Config::waitSampleMs, 1000, false},
     {"SampleIntervalUs",  nullptr, &Config::sampleIntervalUs, 1000000, false},
     {"HitchThresholdMs",  nullptr, &Config::hitchThresholdMs, 10000, false},
@@ -99,6 +100,7 @@ void ControlPoll() {
         else if (hit->needsLimits && !LoadLimitsReady()) snprintf(error, sizeof error, "%.40s: the level loading limits are not patched", line);
         else if (hit->needsBlocks && !BlockKeepPatched()) snprintf(error, sizeof error, "%.40s: the buffer block clean-up is not patched", line);
         else if (hit->needsTextures && !TextureKeepPatched()) snprintf(error, sizeof error, "%.40s: the texture block clean-up is not patched", line);
+        else if (hit->needsMark && !GcMarkPatched()) snprintf(error, sizeof error, "%.40s: the garbage collection is not patched", line);
         else if (hit->needsDoors && !DoorsReady()) snprintf(error, sizeof error, "%.40s: the area doors are not patched", line);
         else if (hit->b) c.*hit->b = v != 0;
         else c.*hit->u = (uint32_t)v;
@@ -106,9 +108,9 @@ void ControlPoll() {
     if (!error[0]) {
         Apply(release ? s_ini : c);
         s_active = !release;
-        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u gc_min_period_ms=%u gc_calm_wait_ms=%u freeze_load_first=%d load_ahead_cm=%u tick_profile=%d end_play_batch=%u render_pool_mb=%u fast_tag_lists=%d keep_upload_mb=%u keep_buffer_mb=%u keep_texture_mb=%u wait_sample_ms=%u sample_us=%u threshold_ms=%u%s\n",
+        Logf("R %llu %s enforce_deadline=%d max_defer_frames=%u max_component_batch=%u pause_budget_ms=%u gc_min_period_ms=%u gc_calm_wait_ms=%u freeze_load_first=%d load_ahead_cm=%u tick_profile=%d end_play_batch=%u render_pool_mb=%u fast_tag_lists=%d keep_upload_mb=%u keep_buffer_mb=%u keep_texture_mb=%u gc_mark_jobs=%u wait_sample_ms=%u sample_us=%u threshold_ms=%u%s\n",
              (unsigned long long)CurrentFrame(), id, g_cfg.enforceDeadline, g_cfg.maxDeferFrames, g_cfg.maxComponentBatch,
-             g_cfg.pauseBudgetMs, g_cfg.gcMinPeriodMs, g_cfg.gcCalmWaitMs, g_cfg.freezeLoadFirst, g_cfg.loadAheadCm, g_cfg.tickProfile, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB, g_cfg.fastTagLists, g_cfg.keepUploadMB, g_cfg.keepBufferMB, g_cfg.keepTextureMB, g_cfg.waitSampleMs,
+             g_cfg.pauseBudgetMs, g_cfg.gcMinPeriodMs, g_cfg.gcCalmWaitMs, g_cfg.freezeLoadFirst, g_cfg.loadAheadCm, g_cfg.tickProfile, g_cfg.endPlayBatch, g_cfg.renderTargetPoolMB, g_cfg.fastTagLists, g_cfg.keepUploadMB, g_cfg.keepBufferMB, g_cfg.keepTextureMB, g_cfg.gcMarkJobs, g_cfg.waitSampleMs,
              g_cfg.sampleIntervalUs, g_cfg.hitchThresholdMs, release ? " released" : "");
     }
     LogFlush();

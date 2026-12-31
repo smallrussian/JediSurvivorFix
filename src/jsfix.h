@@ -32,6 +32,7 @@ struct Config {
     uint32_t keepUploadMB      = 160;     // empty upload blocks kept for reuse (system memory); 0 = stock
     uint32_t keepBufferMB      = 64;      // same per pool of graphics card / read-back buffers; 0 = stock
     uint32_t keepTextureMB     = 512;     // empty texture blocks kept for reuse (video memory); 0 = stock
+    uint32_t gcMarkJobs        = 0;       // helper jobs of a garbage collection: 0 = stock, 1 = higher-priority threads only, 2 = the same, at most cores - 1
     // streaming (stream.cpp)
     bool     streamHooks       = true;    // wrap streaming state tables (timing)
     uint32_t stateMinUs        = 250;     // log streaming state calls at least this long
@@ -62,7 +63,7 @@ inline uint64_t RetAddr(const HookRegs* r) { return *(const uint64_t*)((const ui
 inline uint64_t StackArg(const HookRegs* r, int n /*5..12*/) { return *(const uint64_t*)((const uint8_t*)r + 0xB0 + (n - 5) * 8); }
 
 // ---- events (any thread -> sampler thread -> log) -------------------------
-enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10, EV_DOOR = 11, EV_TIMERS = 12, EV_SPAWNS = 13, EV_TEXBLOCK = 14 };
+enum EventType : uint16_t { EV_HOOK = 1, EV_D3D_RESOURCE = 2, EV_D3D_PSO = 3, EV_NIAGARA = 4, EV_STREAM = 5, EV_PAUSE = 6, EV_BLOCK = 7, EV_GC = 8, EV_WAITLEVEL = 9, EV_TICKS = 10, EV_DOOR = 11, EV_TIMERS = 12, EV_SPAWNS = 13, EV_TEXBLOCK = 14, EV_GCMARK = 15 };
 enum D3DApi : uint16_t {
     API_CreateCommittedResource, API_CreatePlacedResource, API_CreateHeap,
     API_CreateCommittedResource1, API_CreateHeap1, API_CreateReservedResource,
@@ -115,6 +116,12 @@ bool ApplyBlockKeepFix(uintptr_t exeBase);    // DllMain; checks the bytes, fals
 bool BlockKeepPatched();
 bool ApplyTextureKeepFix(uintptr_t exeBase);  // DllMain; checks the bytes, false = nothing is touched
 bool TextureKeepPatched();
+
+// gcmark.cpp
+bool ApplyGcMark(uintptr_t exeBase);          // DllMain; checks the bytes, false = nothing is touched
+bool GcMarkPatched();
+
+// fixes.cpp, replaced functions
 void* ReplacementFor(const char* hookName);  // nullptr = not replaced / disabled
 struct TagStats { uint64_t calls, sumDst, sumSrc, maxDst, qpc; };
 void TagStatsTake(TagStats& out);           // read and reset
