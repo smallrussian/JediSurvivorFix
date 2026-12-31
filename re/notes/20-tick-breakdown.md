@@ -23,4 +23,22 @@ Report: `python tools/tick_report.py <log>`.
 Not covered: work outside object ticks (timers, async loading, streaming, UI, animation finished on worker threads). The gap between
 "timed" and "game work" shows how much that is.
 
-Not yet run in the game: the class names are only tested against a fake name table.
+## Result (four 0.7.5 flights, 138 frames with >= 14 ms game work)
+| mean ms per frame | slow frames | usual (every 500th) |
+|---|---|---|
+| game work | 16.0-17.2 | 7.2-7.9 |
+| in object ticks | 3.5-3.6 | 2.4-2.6 |
+| level steps >= 0.25 ms | 0.7-2.0 | - |
+| merging tags | 0.6-0.8 | - |
+
+**Object ticks are not the cause:** about 1 of the roughly 9 extra ms, mostly skeletal meshes, no single class. Class names resolve correctly.
+Merging tags adds 4-10 ms in the worst single frames (20.2, 21.1, 21.4, 21.7, 51.1, 51.7 s).
+
+Call stacks from two older recordings of the route (0.7.1, 65 slow frames without level work) show what else is in slow frames.
+Extra samples per slow frame, 5.3 in total:
+| extra | usual | path under UWorld::Tick |
+|---|---|---|
+| 1.42 | 0.02 | `1439edd90` -> AActor::ProcessEvent -> blueprint code. Unidentified; perhaps timers or delayed actions |
+| 1.17 | 0.16 | `1439c9630` -> `141a4db80` -> `140ff0dd0` -> `140fda270` -> `140ffe8f0`, `140ffecc0`, AddUnique. Unidentified; perhaps a game subsystem |
+Both are close to zero in usual frames, so they are bursts. Together about half of the extra time.
+Next: name both, log which events and objects are behind them. Slow frames cluster at 20-30 s and 40-60 s.
