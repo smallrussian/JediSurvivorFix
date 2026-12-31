@@ -84,7 +84,16 @@ static ThreadState* GetTS() {
     return ts;
 }
 
-static int s_idTick = -1, s_idNiagara = -1;
+static int s_idTick = -1, s_idNiagara = -1, s_idSync = -1, s_idFence = -1, s_idEvent = -1;
+static std::atomic<DWORD> s_renderTid{0}, s_rhiTid{0};
+static std::atomic<uint64_t> s_syncStart{0};       // qpc since when the game thread waits for the render thread, 0 = it does not
+static constexpr uint32_t kWaitMinUs = 1000;       // shorter waits of the render and RHI threads are not logged
+
+// The two wait hooks run on every thread and very often: decide first, before anything else.
+static bool IsWaitHook(uint32_t id) { return (int)id == s_idFence || (int)id == s_idEvent; }
+static bool WaitWanted(DWORD tid) {
+    return g_cfg.waitSampleMs && tid && (tid == s_renderTid.load(std::memory_order_relaxed) || tid == s_rhiTid.load(std::memory_order_relaxed));
+}
 
 // Niagara FNiagaraDataBuffer (see re/notes/06): four FRWBuffer {RHIRef Buffer; UAV; SRV; uint32 NumBytes} at +0x60..+0xC0
 static void NiagaraSnapshot(const HookRegs* r, uint64_t* s) {
@@ -101,6 +110,8 @@ using namespace jsfix;
 
 extern "C" int jsfix_on_enter(uint32_t id, HookRegs* regs) {
     DWORD tid = GetCurrentThreadId();
+    const bool wait = IsWaitHook(id);
+    if (wait && !WaitWanted(tid)) return 0;
     uint64_t now = Qpc();
     if ((int)id == s_idTick) {
         DWORD expected = 0;
@@ -115,7 +126,7 @@ extern "C" int jsfix_on_enter(uint32_t id, HookRegs* regs) {
             StreamPauseTick();
         }
     }
-    bool anyThread = (int)id == s_idNiagara;
+    bool anyThread = (int)id == s_idNiagara || wait;
     if (!anyThread && tid != s_gameTid.load(std::memory_order_relaxed)) return 0;
     if (s_tls == TLS_OUT_OF_INDEXES) return 0;
     ThreadState* ts = GetTS();
@@ -124,13 +135,24 @@ extern "C" int jsfix_on_enter(uint32_t id, HookRegs* regs) {
         if ((int)id == s_idNiagara) NiagaraSnapshot(regs, ts->scratch[ts->depth]);
         if (IsStreamHook(id) && StreamEnter(id, regs, ts->scratch[ts->depth])) return 1;   // deferred: no on_exit
         ts->enter[ts->depth] = Qpc();
+        if ((int)id == s_idSync) s_syncStart.store(ts->enter[ts->depth], std::memory_order_relaxed);
+        if (wait) ts->scratch[ts->depth][0] = id + 1;
     }
     ++ts->depth;
     return 0;
 }
 
 extern "C" uint64_t jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t ret) {
-    bool anyThread = (int)id == s_idNiagara;
+    const bool wait = IsWaitHook(id);
+    if (wait) {     // the setting may have changed while the thread waited: only close what on_enter opened
+        const DWORD tid = GetCurrentThreadId();
+        if (tid != s_renderTid.load(std::memory_order_relaxed) && tid != s_rhiTid.load(std::memory_order_relaxed)) return ret;
+        auto* t = s_tls == TLS_OUT_OF_INDEXES ? nullptr : (ThreadState*)TlsGetValue(s_tls);
+        if (!t || !t->depth || t->depth > 64 || t->scratch[t->depth - 1][0] != id + 1) return ret;
+        t->scratch[t->depth - 1][0] = 0;
+    }
+    if ((int)id == s_idSync) s_syncStart.store(0, std::memory_order_relaxed);
+    bool anyThread = (int)id == s_idNiagara || wait;
     if (!anyThread && GetCurrentThreadId() != s_gameTid.load(std::memory_order_relaxed)) return ret;
     if (s_tls == TLS_OUT_OF_INDEXES) return ret;
     ThreadState* ts = (ThreadState*)TlsGetValue(s_tls);
@@ -162,8 +184,9 @@ extern "C" uint64_t jsfix_on_exit(uint32_t id, HookRegs* regs, uint64_t ret) {
         EmitEvent(d);
         return ret;
     }
-    if ((end - start) * g_qpcToUs < g_cfg.eventMinUs) return ret;
+    if ((end - start) * g_qpcToUs < (wait ? kWaitMinUs : g_cfg.eventMinUs)) return ret;
     d.type = EV_HOOK;
+    d.captureStack = wait;
     EmitEvent(d);
     return ret;
 }
@@ -268,6 +291,7 @@ static int FormatFrames(char* out, int cap, void* const* pcs, int n) {
 struct Sample {
     uint64_t frame, t;
     uint8_t thread;          // 0 = game, 1 = render, 2 = RHI
+    bool wait;               // taken because the game thread waited long: always written
     uint16_t depth;
     uint16_t mod[64];
     uint32_t rva[64];
@@ -347,6 +371,8 @@ static void DiscoverRenderThreads() {
     auto* rt = *(uint8_t**)(g_exeBase + 0x68AF7D8);           // GRenderingThread
     DWORD renderTid = rt ? *(DWORD*)(rt + 0x44) : 0;           // FRunnableThread::ThreadID
     DWORD rhiTid = *(DWORD*)(g_exeBase + 0x68AF7F0);           // GRHIThreadId
+    s_renderTid = renderTid;
+    s_rhiTid = rhiTid != renderTid ? rhiTid : 0;
     SetTarget(1, renderTid);
     SetTarget(2, rhiTid != renderTid ? rhiTid : 0);
 }
@@ -372,7 +398,7 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
     if (e.nstack) { stack[0] = ' '; stack[1] = '|'; FormatFrames(stack + 2, sizeof stack - 2, e.stack, e.nstack); }
     switch (d.type) {
     case EV_HOOK:
-        Logf("E %llu %s %.3f %.3f %u %s\n", (unsigned long long)e.frame, HookName(d.id), st, dur, d.depth, thr);
+        Logf("E %llu %s %.3f %.3f %u %s%s\n", (unsigned long long)e.frame, HookName(d.id), st, dur, d.depth, thr, stack);
         break;
     case EV_D3D_RESOURCE:
         // a: heapType, dimension, width, height, depthOrArray, mips, format, resourceFlags, heapFlags
@@ -485,7 +511,7 @@ static void ReportFrames() {
         if (s_sampleHead - s_sampleTail > kSampleRing) s_sampleTail = s_sampleHead - kSampleRing;
         while (s_sampleTail < s_sampleHead && s_samples[s_sampleTail % kSampleRing].frame <= f) {
             const Sample& s = s_samples[s_sampleTail % kSampleRing];
-            if (hitch && s.frame == f) {
+            if ((hitch || s.wait) && s.frame == f) {
                 static const char* kTag[3] = {"S", "SR", "SH"};
                 char line[64 * 16 + 64];
                 int n = snprintf(line, sizeof line, "%s %llu %.3f", kTag[s.thread], (unsigned long long)f, (s.t - t0) * g_qpcToUs / 1000.0);
@@ -542,7 +568,7 @@ static void ABTestTick(uint64_t second) {
     Logf("B %llu %d\n", (unsigned long long)s_frame.load(std::memory_order_relaxed), on ? 1 : 0);
 }
 
-static void SampleOne(int i) {
+static void SampleOne(int i, bool wait = false) {
     Target& tg = s_targets[i];
     if (!tg.h) return;
     CONTEXT ctx;
@@ -556,6 +582,7 @@ static void SampleOne(int i) {
         s.frame = s_frame.load(std::memory_order_acquire);
         s.t = Qpc();
         s.thread = (uint8_t)i;
+        s.wait = wait;
         s_stackLow = tg.stackLow;
         s_stackHigh = tg.stackHigh;
         Unwind(ctx, s);
@@ -594,6 +621,10 @@ static DWORD WINAPI SamplerMain(void*) {
         if (now - lastControl > second / 5) { ControlPoll(); RenderPoolPoll(CurrentFrame()); LoadLimitsPoll(); lastControl = now; }
         if (g_cfg.sampleIntervalUs && !GameExiting())
             for (int i = 0; i < 3; ++i) SampleOne(i);
+        else if (g_cfg.waitSampleMs && !GameExiting()) {
+            const uint64_t since = s_syncStart.load(std::memory_order_relaxed);
+            if (since && now > since && (now - since) * g_qpcToUs >= g_cfg.waitSampleMs * 1000.0) { SampleOne(1, true); SampleOne(2, true); }
+        }
         ReportFrames();
         if (g_cfg.abTest && !ControlActive()) ABTestTick(second);
         if (Qpc() - lastFlush > second) {
@@ -623,6 +654,9 @@ void ProfilerStart() {
     g_qpcToUs = 1e6 / (double)f.QuadPart;
     s_tls = TlsAlloc();
     s_idTick = HookId("UGameEngine_Tick");
+    s_idSync = HookId("FrameEndSync_Sync");
+    s_idFence = HookId("Fence_Wait");
+    s_idEvent = HookId("Event_Wait");
     s_idNiagara = g_cfg.niagaraHook ? HookId("Niagara_AllocateGPU") : -1;
     s_samples = (Sample*)VirtualAlloc(nullptr, sizeof(Sample) * kSampleRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     s_events = (EventSlot*)VirtualAlloc(nullptr, sizeof(EventSlot) * kEventRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);

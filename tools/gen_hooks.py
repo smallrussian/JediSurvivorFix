@@ -39,6 +39,8 @@ TARGETS = [
     ("FindFunctionChecked", 0x141F36840, 1, "UObject::FindFunctionChecked(FName)"),
     ("AI_SpawnQueue", 0x140FDA270, 1, "runs every queued AI spawn request"),
     ("AI_Spawn", 0x140FFE8F0, 0, "one AI spawn: '[%s] Failed to spawn AI from spawner %s'"),
+    ("Fence_Wait", 0x142273C40, 0, "FD3D12Fence::WaitForFence: waits for the graphics card (note 26)"),
+    ("Event_Wait", 0x141D66630, 0, "FEventWin::Wait: every wait of one thread for another (note 26)"),
 ]
 LEAF = {0x1438C05B0}   # leaf functions have no .pdata entry
 

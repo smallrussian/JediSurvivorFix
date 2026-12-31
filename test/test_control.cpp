@@ -87,6 +87,8 @@ int wmain(int argc, wchar_t** argv) {
     Request("id=a2f\nKeepUploadMB=16\n"); ControlPoll();
     check("block clean-up not patched: refused", g_cfg.keepUploadMB == 0 && Ack().find("is not patched") != std::string::npos);
     s_blocks = true;
+    Request("id=a2v\nWaitSampleMs=3\n"); ControlPoll();
+    check("wait log switches live, off by default", g_cfg.waitSampleMs == 3 && Config().waitSampleMs == 0);
     Request("id=a2t\nKeepTextureMB=0\n"); ControlPoll();
     check("kept texture blocks switch live", g_cfg.keepTextureMB == 0 && Ack().find("KeepTextureMB=0\n") != std::string::npos);
     s_textures = false;

@@ -18,6 +18,7 @@ struct Config {
     uint32_t d3dMinUs          = 100;     // D3D12 calls shorter than this are only counted
     bool     tickProfile       = false;   // time every object's logic per class (ticks.cpp)
     uint32_t tickReportMs      = 14;      // write the breakdown of frames with at least this much game work
+    uint32_t waitSampleMs      = 0;       // log what the render and RHI threads wait for, and sample both once the game thread has waited this long; 0 = off
     bool     niagaraHook       = true;    // log Niagara GPU buffer reallocations
     // fixes
     bool     fixAppendTags     = true;  // O(N+M) FGameplayTagContainer::AppendTags
