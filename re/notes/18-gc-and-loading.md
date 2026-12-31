@@ -1,5 +1,7 @@
 # 18 - Garbage collection holds up level loading
 
+**Result (2026-12-30, see the end): the hold is real and now short, but it does NOT cause the freeze at 18.6 s.**
+
 Started as "move the periodic collection to a calm frame" (idea: OblivionPerfFix `GcPassAfterBusy`).
 
 ## How the game does it (rs.streaming.gcmode = 2, shipped value)
@@ -24,7 +26,7 @@ Not proven: that the freeze would not happen without the wait. Pending time was 
 12-13 per flight, 6-10 ms each, always on top of a full frame. It was in 13 of the 84 frames >= 16.7 ms of the two 0.7.2 flights
 with the fixes on. This corrects the earlier view that it hardly matters.
 
-## Changes (v0.7.4, not yet run in the game)
+## Changes (v0.7.4)
 - `GcMinPeriodMs=1000`: writes the game's own setting (never raises it, 0 = stock). Expected: more collections, shorter waits.
 - `GcCalmWaitMs=500`: the +0x360 slot is wrapped; once the period is over, it answers "not now" until the frame's work
   (UGameEngine::Tick) is at or below the median of the last 64, at most 500 ms. Never during a streaming pause, never for
@@ -40,3 +42,27 @@ Success: `W` hold times near 1 s or less instead of up to 5 s; the freeze at 18.
 and slow frames with one in them. If those rise, raise GcMinPeriodMs.
 
 Also seen: merging gameplay tags still takes 5-9 ms in its worst frames, although the same amount takes < 1 ms in the test. Open.
+
+## Flights with 0.7.4 (20261230-221727_v0.7.4-blocks-gc)
+"Off" = only the 0.7.3 and 0.7.4 settings at 0; older fixes on in all four. Order on1, off1, off2, on2; on1 was the first after loading.
+
+| | on1 | on2 | off1 | off2 |
+|---|---|---|---|---|
+| fps | 118.2 | 123.4 | 125.7 | 125.8 |
+| 1% low | 52.5 | 60.3 | 52.0 | 56.7 |
+| median frame, ms | 8.27 | 7.95 | 7.73 | 7.73 |
+| frames >= 16.7 ms | 27 | 18 | 32 | 21 |
+| worst frame, ms | 38.8 | 32.4 | 56.5 | 45.3 |
+| freeze at 18.6 s, ms | none | 376 | 382 | 432 |
+| loading on hold for a collection, s | 0.6 | 0.7 | 13.4 | 13.0 |
+| collections (of them in frames >= 16.7 ms) | 17 (3) | 14 (5) | 14 (4) | 12 (4) |
+| empty blocks deleted | 0 | 0 | 72 | 64 |
+
+- **Freeze hypothesis refuted.** The freeze starts at 18.57 s in on2, off1 and off2; the collection is first asked for at 18.97-19.02 s,
+  after the freeze is over. Nothing was pending when it began. on1 had no freeze, but was the first flight and had other
+  collections early on, so that is not evidence for the fix.
+- The long holds near 72 and 77 s (4 s each) are gone, but nothing visible happened there with them either.
+- Calm-frame delay: no benefit visible (8 of 31 collections in slow frames, against 8 of 26).
+- KeepBlocks does what it should (no block deleted). Frame time benefit not separable in two flights.
+- fps lower with the settings on in both flights (2-6 %). Cause unknown; could be flight order.
+- Log flaw: during loading screens a `W` line is written every frame, because the game still refuses after we let the request through.
