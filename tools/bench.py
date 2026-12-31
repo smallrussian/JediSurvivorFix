@@ -51,10 +51,17 @@ class JSFix:
         tmp = self.dir / "control.tmp"
         if not self.dir.is_dir():
             raise Err(f"{self.dir} does not exist: run `install`, then start the game")
-        tmp.write_text("".join(f"{k}={v}\n" for k, v in {"id": rid, **values}.items()), "ascii")
-        os.replace(tmp, self.dir / "control.txt")
-        deadline = time.monotonic() + timeout
+        deadline, ask = time.monotonic() + timeout, 0
         while time.monotonic() < deadline:
+            # Ask again every second: Windows does not let the game replace ack.txt while it is being read here,
+            # so an answer can get lost. Applying the same settings twice does no harm.
+            if time.monotonic() >= ask:
+                try:
+                    tmp.write_text("".join(f"{k}={v}\n" for k, v in {"id": rid, **values}.items()), "ascii")
+                    os.replace(tmp, self.dir / "control.txt")
+                    ask = time.monotonic() + 1
+                except PermissionError:      # the game is reading the last request
+                    pass
             try:
                 ack = dict(l.split("=", 1) for l in (self.dir / "ack.txt").read_text("utf-8").splitlines() if "=" in l)
             except OSError:

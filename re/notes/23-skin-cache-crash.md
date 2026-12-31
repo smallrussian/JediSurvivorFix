@@ -19,3 +19,17 @@ both about 2 s (223 / 230 frames) after a new flight had moved the player. 0.6.1
 - Inference: the crashing entries were deleted this way. It fits both crashes, but the entry itself is not in the minidump.
 v0.7.8 `FixSkinCacheCrash=1` removes the entry from the waiting list before the game deletes it. Each time this happens it is logged:
 `X <frame> n of m waiting skin cache entries were about to be deleted`. An X line is a crash that could have happened.
+
+## v0.7.8 flights (20261231-102615: one off flight; 20261231-102941: off, on, on, off)
+FastTagLists | fps | 1% low | frames >= 16.7 / 25 ms | worst | tag merging | event check in / out
+off | 109.8 | 58.9 | 40 / 4 | 34.6 | 50.7 ms | 19.6 / 10.9 ms   (first round, stopped after this one)
+off |  95.2 | 50.1 | 133 / 8 | 40.2 | 52.5 ms | 24.2 / 16.1 ms
+on  |  99.9 | 56.6 | 56 / 1 | 26.5 | 2.8 ms | 10.6 / 5.8 ms
+on  | 100.6 | 56.2 | 54 / 3 | 30.6 | 2.7 ms | 9.8 / 6.5 ms
+off | 105.3 | 56.0 | 41 / 4 | 79.8 | 45.1 ms | 12.0 / 11.3 ms
+- The tag and event check times confirm 0.7.7. The frame counts do not: they follow the general speed of the session.
+- The whole session was slower than the morning (median engine tick 8.7-9.5 instead of 7.9-8.0 ms, GPU busy 6.2-6.6 instead of 5.4 ms), on and off
+  alike. Cause not known.
+- No crash in five flights, but also no X line: the situation the crash fix is for never came up. The fix is neither confirmed nor refuted.
+- The 79.8 ms frame (02_Stock, 64.0 s) is all inside the engine tick; nothing we log explains it and stacks were off.
+- The first round stopped because the answer to a settings request got lost (ack.txt open while the game replaces it); bench.py asks again now.
