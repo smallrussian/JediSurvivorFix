@@ -4,9 +4,10 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 void* jsfix_trampolines[kMaxWrappers];
-namespace jsfix { int HookId(const char*) { return 0; } uint64_t CurrentFrame() { return 0; } }
+namespace jsfix { int HookId(const char*) { return 0; } uint64_t CurrentFrame(); }
 namespace jsfix {
 Config g_cfg; double g_qpcToUs = 1; uintptr_t g_exeBase = 0;
 void Logf(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
@@ -24,6 +25,8 @@ extern "C" void* jsfix_FindFunctionChecked(uint8_t*, uint64_t) { return nullptr;
 extern "C" void jsfix_TimerTick(void*, float) {}
 extern "C" void jsfix_SpawnQueue(uint8_t*, void*) {}
 using namespace jsfix;
+static uint64_t Now();
+namespace jsfix { uint64_t CurrentFrame() { return Now(); } }
 
 // ---- the game's own clean-up loop (0x142205ED0) on made-up blocks; only its callees are replaced
 struct FakePool {
@@ -73,6 +76,49 @@ static int CleanUp(uint8_t* base, FakePool& p, uint64_t lag) {   // returns bloc
     s_destroyed.clear(); s_events = 0;
     ((void (*)(void*, uint64_t))(base + 0x2205ED0))(p.pool.data(), lag);
     return (int)s_destroyed.size();
+}
+// ---- texture blocks: the game's own "return slots" (0x1421F8810) and "take a slot" (0x1422049A0) on made-up blocks
+struct TexL { uint8_t** blocks; int num, max; CRITICAL_SECTION cs; int slot, block; };
+static uint8_t* s_exe; static std::vector<uint8_t*> s_released; static int s_made = 0; static bool s_lockedAtRelease = false;
+static uint64_t s_now = 100;
+static std::vector<std::pair<uint8_t*, int>> s_returns;
+static TexL* ListOf(uint8_t* b) { TexL* l; memcpy(&l, b + 0x98, 8); return l; }
+static int I32(uint8_t* b, int o) { int v; memcpy(&v, b + o, 4); return v; }
+static void TexRelease(uint8_t* b, int) { s_released.push_back(b); if (ListOf(b)->cs.RecursionCount) s_lockedAtRelease = true; }
+static void* s_texVt[1] = {(void*)&TexRelease};
+static uint8_t* TexNew(TexL* l, void*, int, int, int) {     // stands in for 0x142207E30 (CreateHeap)
+    auto* b = (uint8_t*)calloc(1, 0xA8); void* vt = s_texVt; memcpy(b, &vt, 8);
+    *(int*)(b + 8) = 1; *(int**)(b + 0x88) = (int*)calloc(64, 4); *(int*)(b + 0x94) = 64; memcpy(b + 0x98, &l, 8);
+    *(int*)(b + 0xA0) = l->num; l->blocks[l->num++] = b; ++s_made; return b;
+}
+static void TexCleanUpBody(void* pool) {                     // the rest of 0x142206110: hand one batch to the game's code
+    struct Tex { void* vt; int refs, pad; uint8_t fill[0x18]; uint8_t* block; };
+    struct Slot { Tex* t; int offset, pad; };
+    std::vector<Tex> t(s_returns.size()); std::vector<Slot> s(s_returns.size());
+    for (size_t i = 0; i < t.size(); ++i) { t[i].refs = 2; t[i].block = s_returns[i].first; s[i] = {&t[i], s_returns[i].second, 0}; }
+    struct { Slot* data; int num, max; } batch = {s.data(), (int)s.size(), (int)s.size()};
+    uint8_t arg[0x20] = {}; void* d = &batch; int one = 1; memcpy(arg + 0x10, &d, 8); memcpy(arg + 0x18, &one, 4);
+    for (auto& r : s_returns) --*(int*)(r.first + 8);        // the texture's own reference to its block
+    s_returns.clear();
+    ((void (*)(void*, void*))(s_exe + 0x21F8810))(pool, arg);
+}
+static std::pair<uint8_t*, int> Take(TexL& l) {
+    uint8_t* b = nullptr;
+    const int off = ((int (*)(TexL*, void*, int, int, int, uint8_t**))(s_exe + 0x22049A0))(&l, nullptr, 0, 0, 0, &b);
+    return {b, off};
+}
+// Calls through the two patched call instructions, as the game's callers do.
+static void CallSite(uint32_t rva) { int32_t rel; memcpy(&rel, s_exe + rva + 1, 4); s_released.clear(); ((void (*)(void*))(s_exe + rva + 5 + rel))(nullptr); }
+static uint64_t Now() { return s_now; }
+static void Frame() { ++s_now; CallSite(0x2215A90); }
+static void InitList(TexL& l, int slotMB, int slots) { memset(&l, 0, sizeof l); l.blocks = (uint8_t**)calloc(64, 8); l.max = 64; InitializeCriticalSection(&l.cs); l.slot = slotMB << 20; l.block = l.slot * slots; }
+static void PrepareTex(uint8_t* base) {
+    s_exe = base;
+    auto write = [&](uint32_t rva, const void* d, size_t n) { DWORD o; VirtualProtect(base + rva, n, PAGE_EXECUTE_READWRITE, &o); memcpy(base + rva, d, n); };
+    auto jump = [&](uint32_t rva, void* to) { uint8_t c[12] = {0x48, 0xB8}; memcpy(c + 2, &to, 8); c[10] = 0xFF; c[11] = 0xE0; write(rva, c, 12); };
+    const uint8_t ret = 0xC3;
+    write(0xAF47E0, &ret, 1);
+    jump(0x4BAACE1, (void*)&memcpy); jump(0x2207E30, (void*)&TexNew); jump(0x2206110, (void*)&TexCleanUpBody);
 }
 int main(int argc, char** argv) {
     int fails = 0;
@@ -138,6 +184,65 @@ int main(int argc, char** argv) {
                 { FakePool p(1); fill(p); check("device shutting down: nothing is held back", CleanUp(base, p, 0) == 11 && p.Num() == 2); }
                 { FakePool p(3); p.Add(true, 10, 128); p.Publish(); check("a block above the limit is not kept", CleanUp(base, p, 2) == 1); }
                 { FakePool p(2); p.Publish(); check("empty pool", CleanUp(base, p, 2) == 0); }
+            }
+            {   // texture blocks
+                auto* base = (uint8_t*)e;
+                g_cfg = Config();
+                PrepareTex(base);
+                const uint8_t next[] = {0x48, 0x63, 0xB6, 0xA0, 0, 0, 0};
+                auto fresh = [](TexL& l, int blocks) { std::vector<std::pair<uint8_t*, int>> v; for (int i = 0; i < blocks * (l.block / l.slot); ++i) v.push_back(Take(l)); return v; };
+                { TexL l; InitList(l, 4, 4); auto v = fresh(l, 1); s_returns = v; Frame();
+                  check("textures, unpatched: empty block goes at once", s_released.size() == 1 && l.num == 0); }
+                const bool ok = ApplyTextureKeepFix((uintptr_t)e);
+                check("texture blocks patched once, refused twice", ok && TextureKeepPatched() && !ApplyTextureKeepFix((uintptr_t)e));
+                check("code after the site intact", !memcmp(base + 0x21F896E, next, sizeof next) && base[0x21F896D] == 0x90);
+                g_cfg.keepTextureMB = 0;
+                { TexL l; InitList(l, 4, 4); auto v = fresh(l, 3); s_returns = v; s_events = 0; Frame();
+                  check("0 = stock: 3 empty blocks, 3 released", s_released.size() == 3 && l.num == 0 && s_events == 3 && s_event.type == EV_TEXBLOCK && s_event.a[0] == 2); }
+                g_cfg.keepTextureMB = 64;
+                { TexL l, m; InitList(l, 4, 4); InitList(m, 2, 8);
+                  auto v = fresh(l, 2); auto w = fresh(m, 1);
+                  s_returns.assign(v.begin(), v.begin() + 3); Frame();
+                  check("block with one texture left stays as before", s_released.empty() && l.num == 1 && s_event.a[4] == 0);
+                  s_returns.assign(v.begin() + 3, v.end()); Frame();
+                  check("2 empty blocks kept", s_released.empty() && l.num == 2 && s_event.a[0] == 0 && s_event.a[1] == 16384 && s_event.a[2] == 4096 && s_event.a[4] == 2 && s_event.a[5] == 32);
+                  s_made = 0; auto a = Take(l);
+                  check("next texture reuses one, nothing is made", s_made == 0 && a.first == l.blocks[1]);
+                  s_events = 0; Frame();
+                  check("reuse is noticed and logged", s_events == 1 && s_event.a[0] == 1 && s_event.a[3] == 1 && s_event.a[4] == 1 && s_event.a[5] == 16);
+                  s_returns = {a}; Frame(); Frame();
+                  check("empty again: kept again, counted once", s_released.empty() && s_event.a[4] == 2 && s_event.a[5] == 32);
+                  s_returns = w; Frame();                          // 48 MB in two lists
+                  auto x = fresh(m, 0); (void)x;
+                  s_lockedAtRelease = false; g_cfg.keepTextureMB = 32; auto* oldest = l.blocks[0]; Frame();
+                  check("limit lowered: the oldest goes, in any list", s_released.size() == 1 && s_released[0] == oldest && l.num == 1 && m.num == 1 && I32(l.blocks[0], 0xA0) == 0);
+                  check("released outside the list's lock", !s_lockedAtRelease);
+                  EnterCriticalSection(&l.cs); g_cfg.keepTextureMB = 0;
+                  std::thread([] { Frame(); }).join();
+                  check("busy list: skipped without waiting", s_released.size() == 1 && l.num == 1 && m.num == 0);
+                  LeaveCriticalSection(&l.cs); Frame();
+                  check("and released in the next frame", s_released.size() == 1 && l.num == 0 && s_event.a[4] == 0 && s_event.a[5] == 0);
+                  g_cfg.keepTextureMB = 64; auto y = fresh(l, 2); s_returns = y; Frame();
+                  auto z = fresh(m, 1); s_returns = z; s_events = 0; CallSite(0x2201BEC);
+                  check("device shutting down: everything is released", s_released.size() == 3 && l.num == 0 && m.num == 0 && s_event.a[4] == 0); }
+                { TexL l; InitList(l, 32, 4); auto v = fresh(l, 1); s_returns = v; Frame();
+                  check("a texture block above the limit is not kept", s_released.size() == 1); }
+                {   // random use: the game's lists stay consistent, no slot is handed out twice
+                    TexL l[3]; InitList(l[0], 4, 4); InitList(l[1], 2, 8); InitList(l[2], 8, 2);
+                    std::vector<std::pair<uint8_t*, int>> live; bool good = true; uint32_t r = 1; s_made = 0;
+                    for (int n = 0; n < 20000 && good; ++n) {
+                        auto rnd = [&](int k) { r = r * 1664525 + 1013904223; return (int)((r >> 16) % k); };
+                        if (n % 200 < 100 ? rnd(3) : !rnd(3)) { if (live.size() < 150) { auto t = Take(l[rnd(3)]); for (auto& o : live) good = good && o != t; live.push_back(t); } }
+                        else if (!live.empty()) { const int i = rnd((int)live.size()); s_returns.push_back(live[i]); live[i] = live.back(); live.pop_back(); }
+                        if (n % 5 == 0) { Frame(); for (auto* b : s_released) for (auto& o : live) good = good && o.first != b;
+                            uint64_t empty = 0; for (auto& q : l) for (int i = 0; i < q.num; ++i) { auto* b = q.blocks[i]; good = good && I32(b, 0xA0) == i; if (I32(b, 0x90) * q.slot == I32(b, 0xA4)) empty += q.block; }
+                            good = good && empty <= 64ull << 20; }
+                    }
+                    check("20000 random steps: lists consistent, limit held", good); printf("  blocks made: %d\n", s_made);
+                    g_cfg.keepTextureMB = 0; s_returns.insert(s_returns.end(), live.begin(), live.end()); Frame();
+                    check("all returned, all released", !l[0].num && !l[1].num && !l[2].num);
+                }
+                g_cfg = Config();
             }
             // level loading limits: a float in .data and one byte of code
             auto* base = (uint8_t*)e;

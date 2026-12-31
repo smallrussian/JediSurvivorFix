@@ -393,6 +393,9 @@ static void WriteEvent(const EventSlot& e, uint64_t t0) {
     case EV_BLOCK:   // empty buffer block destroyed: "F <frame> <thread> <ms> <heap type> <KB> <empty KB left in its pool> <lag>"
         Logf("F %llu %s %.3f %llu %llu %llu %llu\n", (unsigned long long)e.frame, thr, st, d.a[0], d.a[1], d.a[2], d.a[3]);
         break;
+    case EV_TEXBLOCK:   // empty texture block: "I <frame> <thread> <ms> <what: 0 kept, 1 used again, 2 released> <KB> <slot KB> <frames it was kept> <blocks kept now> <MB kept now>"
+        Logf("I %llu %s %.3f %llu %llu %llu %llu %llu %llu\n", (unsigned long long)e.frame, thr, st, d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5]);
+        break;
     case EV_GC:   // "W <frame> <ms level loading waited for it> <ms of that spent waiting for a calm frame> <this frame's work, ms> <median> <held frames>"
         Logf("W %llu %.1f %.1f %.2f %.2f %llu\n", (unsigned long long)e.frame, dur, d.a[0] * g_qpcToUs / 1000, d.a[1] * g_qpcToUs / 1000,
              d.a[2] * g_qpcToUs / 1000, d.a[3]);

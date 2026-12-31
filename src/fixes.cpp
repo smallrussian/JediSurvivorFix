@@ -482,6 +482,156 @@ bool ApplyBlockKeepFix(uintptr_t exeBase) {
     return true;
 }
 
+// FIX 8: keep empty texture blocks for reuse (re/notes/24)
+// ------------------------------------------------------------
+// Plain textures are slots in blocks of about 16 MB, one list of blocks per slot size. When the last slot of a block
+// comes back (exe 0x1421F8810, end of every frame), the game destroys the block at once, and makes it again, holding the
+// list's lock, when the next texture of that size arrives. Here the block stays in its list, where the game finds it by
+// itself. After each frame's clean-up the oldest empty blocks are released until the rest fits KeepTextureMB.
+// The kept table is only used by the thread that is inside the clean-up. While the graphics device is being destroyed
+// nothing is kept, and what was kept is released first, so the game finds its lists as it expects them.
+static constexpr uint32_t kTexSite = 0x21F8962;         // cmp eax,[rsi+A4h] (all slots free?) / jne next
+static constexpr uint32_t kTexDestroy = 0x21F896E;
+static constexpr uint32_t kTexNext = 0x21F89FC;
+static constexpr uint32_t kTexCleanUp = 0x2206110;      // pool->CleanUpAllocations()
+static constexpr uint32_t kTexFrameCall = 0x2215A90;    // its two callers: end of frame
+static constexpr uint32_t kTexShutdownCall = 0x2201BEC; // and the device's destructor
+static const uint8_t kTexBytes[12] = {0x3B, 0x86, 0xA4, 0, 0, 0, 0x0F, 0x85, 0x8E, 0, 0, 0};
+
+struct TexList { uint8_t** blocks; int32_t num, max; CRITICAL_SECTION lock; int32_t slotSize, blockSize; };
+static_assert(offsetof(TexList, lock) == 0x10 && offsetof(TexList, slotSize) == 0x38 && offsetof(TexList, blockSize) == 0x3C, "layout");
+struct KeptTex { uint8_t* block; uint64_t frame; };
+static KeptTex s_tex[1024];                             // oldest first
+static int s_texNum = 0;
+static uint64_t s_texBytes = 0;
+static DWORD s_texThread = 0;                           // thread inside the end-of-frame clean-up
+static bool s_texPatched = false;
+static void (*s_texCleanUp)(void* pool) = nullptr;
+
+static TexList* TexListOf(const uint8_t* b) { return *(TexList* const*)(b + 0x98); }
+
+static void TexEvent(int what, const TexList* l, uint64_t since) {
+    EventData e;
+    e.type = EV_TEXBLOCK;
+    e.start = e.end = Qpc();
+    e.a[0] = what; e.a[1] = (uint32_t)l->blockSize >> 10; e.a[2] = (uint32_t)l->slotSize >> 10; e.a[3] = CurrentFrame() - since;
+    e.a[4] = s_texNum; e.a[5] = s_texBytes >> 20;
+    EmitEvent(e);
+}
+
+static void TexForget(int i) {
+    s_texBytes -= (uint32_t)TexListOf(s_tex[i].block)->blockSize;
+    --s_texNum;
+    memmove(s_tex + i, s_tex + i + 1, (s_texNum - i) * sizeof s_tex[0]);
+}
+
+// Called with the list's lock held, for a block the game is about to destroy. Nonzero = keep it.
+extern "C" int jsfix_KeepTexture(uint8_t* block) {
+    const TexList* l = TexListOf(block);
+    const uint64_t now = CurrentFrame();
+    uint64_t since = now;
+    const bool ours = s_texThread == GetCurrentThreadId();
+    if (ours) for (int i = 0; i < s_texNum; ++i) if (s_tex[i].block == block) { since = s_tex[i].frame; TexForget(i); break; }
+    const uint64_t limit = (uint64_t)g_cfg.keepTextureMB << 20;
+    if (!ours || (uint32_t)l->blockSize > limit || s_texNum == (int)(sizeof s_tex / sizeof s_tex[0])) {
+        TexEvent(2, l, since);
+        return 0;
+    }
+    s_tex[s_texNum++] = {block, now};
+    s_texBytes += (uint32_t)l->blockSize;
+    TexEvent(0, l, since);
+    return 1;
+}
+
+// Forget the blocks that are in use again, then release the oldest until the rest fits the limit.
+static void TexTrim(uint64_t limit, bool wait) {
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < s_texNum;) {
+            if (pass && s_texBytes <= limit) return;
+            uint8_t* b = s_tex[i].block;
+            TexList* l = TexListOf(b);
+            // A busy list may be making a block, which takes many ms: look again next frame instead of waiting.
+            if (wait) EnterCriticalSection(&l->lock);
+            else if (!TryEnterCriticalSection(&l->lock)) { ++i; continue; }
+            const int32_t at = *(const int32_t*)(b + 0xA0);
+            const bool empty = *(const int32_t*)(b + 0x90) * l->slotSize == *(const int32_t*)(b + 0xA4) &&
+                               at >= 0 && at < l->num && l->blocks[at] == b;
+            if (empty && !pass) { LeaveCriticalSection(&l->lock); ++i; continue; }
+            if (empty) {                                 // take it out as the game does: the last block fills the gap
+                l->blocks[at] = l->blocks[--l->num];
+                if (at != l->num) *(int32_t*)(l->blocks[at] + 0xA0) = at;
+            }
+            LeaveCriticalSection(&l->lock);
+            const uint64_t since = s_tex[i].frame;
+            TexForget(i);
+            TexEvent(empty ? 2 : 1, l, since);
+            if (empty && InterlockedDecrement((volatile LONG*)(b + 8)) == 0) (**(void (***)(void*, int))b)(b, 1);
+        }
+    }
+}
+
+extern "C" void jsfix_TextureCleanUp(void* pool) {       // end of frame
+    s_texThread = GetCurrentThreadId();
+    s_texCleanUp(pool);
+    if (s_texNum) TexTrim((uint64_t)g_cfg.keepTextureMB << 20, false);
+    s_texThread = 0;
+}
+
+extern "C" void jsfix_TextureShutdown(void* pool) {      // the device is being destroyed
+    TexTrim(0, true);
+    s_texCleanUp(pool);
+}
+
+bool TextureKeepPatched() { return s_texPatched; }
+
+bool ApplyTextureKeepFix(uintptr_t exeBase) {
+    auto* site = (uint8_t*)(exeBase + kTexSite);
+    const uint32_t calls[2] = {kTexFrameCall, kTexShutdownCall};
+    bool ok = !memcmp(site, kTexBytes, sizeof kTexBytes);
+    for (uint32_t c : calls) {
+        int32_t rel;
+        memcpy(&rel, (void*)(exeBase + c + 1), 4);
+        ok = ok && *(const uint8_t*)(exeBase + c) == 0xE8 && c + 5 + rel == kTexCleanUp;
+    }
+    uint8_t* stub = ok ? AllocNear(exeBase, 0x1000) : nullptr;
+    if (!stub) { Logf("fix: KeepTextures SKIPPED\n"); return false; }
+    s_texCleanUp = (void (*)(void*))(exeBase + kTexCleanUp);
+    uint8_t* p = stub;
+    auto put = [&](std::initializer_list<uint8_t> op) { for (uint8_t b : op) *p++ = b; };
+    auto put64 = [&](uint64_t v) { memcpy(p, &v, 8); p += 8; };
+    put({0x75, 0, 0x48, 0x89, 0xF1, 0x48, 0xB8});                 // jne skip / mov rcx, rsi (block) / mov rax, imm64
+    uint8_t* jne = stub + 1;
+    put64((uint64_t)&jsfix_KeepTexture);
+    put({0xFF, 0xD0, 0x85, 0xC0, 0x75, 0});                       // call rax / test eax,eax / jnz skip
+    uint8_t* jnz = p - 1;
+    put({0xFF, 0x25, 0, 0, 0, 0});                                // jmp destroy
+    put64(exeBase + kTexDestroy);
+    *jne = (uint8_t)(p - (jne + 1));
+    *jnz = (uint8_t)(p - (jnz + 1));
+    put({0xFF, 0x25, 0, 0, 0, 0});                                // skip: jmp next
+    put64(exeBase + kTexNext);
+    uint8_t* to[2];
+    void* const fn[2] = {(void*)&jsfix_TextureCleanUp, (void*)&jsfix_TextureShutdown};
+    for (int i = 0; i < 2; ++i) { to[i] = p; put({0xFF, 0x25, 0, 0, 0, 0}); put64((uint64_t)fn[i]); }
+
+    // the 6 bytes of "jne next" become "jmp stub; nop" (the flags of the cmp before it are still set there)
+    uint8_t* const at[3] = {site + 6, (uint8_t*)exeBase + kTexFrameCall, (uint8_t*)exeBase + kTexShutdownCall};
+    const uint8_t size[3] = {6, 5, 5};
+    DWORD old[3];
+    for (int i = 0; i < 3; ++i) if (!VirtualProtect(at[i], size[i], PAGE_EXECUTE_READWRITE, &old[i])) return false;
+    for (int i = 2; i >= 0; --i) {
+        uint8_t code[6] = {(uint8_t)(i ? 0xE8 : 0xE9), 0, 0, 0, 0, 0x90};
+        const int32_t rel = (int32_t)((i ? to[i - 1] : stub) - (at[i] + 5));
+        memcpy(code + 1, &rel, 4);
+        memcpy(at[i], code, size[i]);
+        VirtualProtect(at[i], size[i], old[i], &old[i]);
+        FlushInstructionCache(GetCurrentProcess(), at[i], size[i]);
+    }
+    s_texPatched = true;
+    Logf("fix: KeepTextures         up to %u MB of empty blocks\n", g_cfg.keepTextureMB);
+    return true;
+}
+
 void FixesInit(uintptr_t exeBase) {
     s_resizeTo = (ResizeToFn)(exeBase + 0xABA260);
 }

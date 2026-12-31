@@ -27,7 +27,7 @@ except ImportError:
     sys.exit("error: bench/ is empty. Run: git submodule update --init")
 
 RESULTS = ROOT / "bench-results"
-STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,LoadAheadCm=0,FastTagLists=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0"
+STOCK = "EnforceDeadline=0,MaxComponentBatch=0,PauseBudgetMs=0,GcMinPeriodMs=0,GcCalmWaitMs=0,FreezeLoadFirst=0,LoadAheadCm=0,FastTagLists=0,EndPlayBatch=0,RenderTargetPoolMB=0,KeepUploadMB=0,KeepBufferMB=0,KeepTextureMB=0"
 Err = sb.BenchError
 
 # Before each flight the game mod takes the player back along the route (tools/ue4ss-mod/main.lua): allow time for it.
@@ -178,6 +178,9 @@ def parse(lines):
             elif p[0] == "F":     # an empty buffer block was destroyed
                 v = frames.setdefault(f, {})
                 v["blocks"] = v.get("blocks", 0) + 1
+            elif p[0] == "I" and p[4] in "12":     # a kept texture block was used again / an empty one was destroyed
+                v, k = frames.setdefault(f, {}), "tex_reused" if p[4] == "1" else "tex_freed"
+                v[k] = v.get(k, 0) + 1
             elif p[0] == "W":     # a garbage collection started; level loading had been waiting for it
                 frames.setdefault(f, {}).update(gc_stall=float(p[2]), gcs=1)
             elif p[0] == "U":     # the game froze the world to load a level; logged in the frame where it ended
@@ -216,6 +219,7 @@ PER_MIN = (("wait", "Game thread waiting for the render thread, ms/min"),
            ("gcs", "Garbage collections, per min"),
            ("gc_stall", "Level loading on hold until a garbage collection, ms/min"),
            ("blocks", "Empty memory blocks deleted, per min"),
+           ("tex_freed", "Empty texture blocks deleted, per min"), ("tex_reused", "Kept texture blocks used again, per min"),
            ("deferred", "Level steps deferred, per min"))
 
 

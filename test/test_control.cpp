@@ -16,6 +16,8 @@ void Logf(const char* fmt, ...) { if (!s_out) return; va_list ap; va_start(ap, f
 bool RenderPoolPatched() { return true; }
 static bool s_blocks = true;
 bool BlockKeepPatched() { return s_blocks; }
+static bool s_textures = true;
+bool TextureKeepPatched() { return s_textures; }
 static bool s_doorsOk = true; bool DoorsReady() { return s_doorsOk; }
 static bool s_limits = true;
 bool LoadLimitsReady() { return s_limits; }
@@ -85,6 +87,12 @@ int wmain(int argc, wchar_t** argv) {
     Request("id=a2f\nKeepUploadMB=16\n"); ControlPoll();
     check("block clean-up not patched: refused", g_cfg.keepUploadMB == 0 && Ack().find("is not patched") != std::string::npos);
     s_blocks = true;
+    Request("id=a2t\nKeepTextureMB=0\n"); ControlPoll();
+    check("kept texture blocks switch live", g_cfg.keepTextureMB == 0 && Ack().find("KeepTextureMB=0\n") != std::string::npos);
+    s_textures = false;
+    Request("id=a2u\nKeepTextureMB=64\n"); ControlPoll();
+    check("texture clean-up not patched: refused", g_cfg.keepTextureMB == 0 && Ack().find("texture block clean-up is not patched") != std::string::npos);
+    s_textures = true;
     Request("id=a2g\nGcMinPeriodMs=0\nGcCalmWaitMs=0\n"); ControlPoll();
     check("garbage collection settings switch live", g_cfg.gcMinPeriodMs == 0 && g_cfg.gcCalmWaitMs == 0 && Ack().find("GcMinPeriodMs=0\nGcCalmWaitMs=0\n") != std::string::npos);
     Request("id=a2d\nLoadAheadCm=0\n"); ControlPoll();

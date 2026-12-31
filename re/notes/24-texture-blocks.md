@@ -39,10 +39,19 @@ Mostly 16.1 MB. In the recording: bursts at 12-23 s and 45-57 s. Destruction is 
 
 Not covered: 57-71 textures of 4096x4096 per flight are too big for the pool and get their own memory (319-648 ms, all threads).
 
-## Proposed fix (not built)
-Keep empty blocks up to a total limit instead of destroying them (live setting, 0 = stock), and log each block destroyed or kept,
-so the next flights show how many were really remade. Cost: up to the limit in extra VRAM.
-Success: far fewer texture blocks made in the two bursts, and shorter waits there.
+## Fix (0.7.9, KeepTextureMB = 512, live, 0 = stock) - effect in the game NOT measured yet
+- 1421f8968 (`jne next` before the destroy code) jumps to a stub that asks `jsfix_KeepTexture`. A kept block simply stays in its
+  list; the game's take-slot code finds it there, so nothing had to change in 1422049a0.
+- The pool's clean-up 142206110 has exactly two callers. End of frame (call at 142215a90): after the game's clean-up, forget blocks
+  that are in use again, then release the oldest until the rest fits the limit (over all slot sizes). A list whose lock is busy
+  is skipped until the next frame. Adapter destructor 142201a20 (call at 142201bec): everything kept is released first, and
+  nothing new is kept, so 14220a5e0 finds the lists as in the stock game.
+- Released blocks are destroyed after leaving the list's lock (the game does it while holding it).
+- Log: `I <frame> <thread> <ms> <0 kept, 1 used again, 2 released> <KB> <slot KB> <frames kept> <blocks kept now> <MB kept now>`.
+  With 0 the `2` lines are what the stock game destroys. bench.py reports deleted and reused blocks per minute.
+- Cost: up to the limit in video memory.
+- Success in the flights: far fewer blocks made (D lines with the 142204590 path) in the two bursts, and shorter waits there.
+- Tested on the game's own code for returning and taking slots (test_poollimit): 20,000 random steps, limits, busy lists, shutdown.
 
 ## Tool note
 REA imports the exe with `-readOnly -deleteProject`: the analysis is only in memory, so its project folder cannot be copied (tried).
