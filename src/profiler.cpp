@@ -546,6 +546,14 @@ static void SampleOne(int i) {
     ResumeThread(tg.h);
 }
 
+// The main loop's "exit requested" flag (tested at 0x140A5339C). While the game shuts down no thread may be suspended:
+// if the process ended at that moment, the thread would stay suspended and the process would never go away.
+static constexpr uint32_t kExitRequested = 0x68DD987;
+static bool GameExiting() {
+    static const bool known = BuildMatches();
+    return known && *(const volatile uint8_t*)(g_exeBase + kExitRequested);
+}
+
 static DWORD WINAPI SamplerMain(void*) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     while (s_run && s_gameTid.load() == 0) Sleep(50);
@@ -566,7 +574,7 @@ static DWORD WINAPI SamplerMain(void*) {
         uint64_t now = Qpc();
         if (now - lastDiscover > second / 2) { DiscoverRenderThreads(); lastDiscover = now; }
         if (now - lastControl > second / 5) { ControlPoll(); RenderPoolPoll(CurrentFrame()); LoadLimitsPoll(); lastControl = now; }
-        if (g_cfg.sampleIntervalUs)
+        if (g_cfg.sampleIntervalUs && !GameExiting())
             for (int i = 0; i < 3; ++i) SampleOne(i);
         ReportFrames();
         if (g_cfg.abTest && !ControlActive()) ABTestTick(second);

@@ -27,3 +27,8 @@ that has no door from the previous area. The first case can be fixed with more d
 
 ## Benchmark
 The order of flights is random; in the 0.7.4 and 0.7.5 sets the "on" flights happened to be first and last. `--first Stock` turns it round.
+
+## Hang at exit (likely ours, all versions before this one)
+2026-12-30: the game was closed at 23:37 and its process stayed, with a single thread in the state "suspended". The stack sampler suspends
+threads for a few microseconds; if the process ends in that moment, the sampler is gone and nobody resumes the thread. Not proven, but
+nothing else is known to suspend threads. Now no samples are taken once the game's exit flag (0x1468DD987, main loop) is set.

@@ -86,7 +86,7 @@ class EndToEnd(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def args(self, **kw):
-        return Namespace(**{**dict(label="t", pairs=3, single=False, on="", off=bench.STOCK, no_diagnose=False, no_first_pass=False, record=False, route=None,
+        return Namespace(**{**dict(label="t", pairs=3, single=False, on="", off=bench.STOCK, no_diagnose=False, first=None, no_first_pass=False, record=False, route=None,
                                    settle=0, countdown=0, presentmon=None, no_presentmon=True), **kw})
 
     def test_session(self):

@@ -70,6 +70,8 @@ int main(int, char** argv) {
     // timers: a stub placed so that its call returns to the address the game's timer code would
     const uint8_t* c = m + kLookupReturn - 5; int32_t rel; memcpy(&rel, c + 1, 4);
     check("game: that address follows a call of FindFunctionChecked", *c == 0xE8 && c + 5 + rel == m + 0x1F36840);
+    const uint8_t* x = m + 0xA5339C; memcpy(&rel, x + 2, 4);
+    check("game: main loop tests the exit flag after each frame", x[0] == 0x80 && x[1] == 0x3D && !x[6] && x + 7 + rel == m + 0x68DD987);
     auto* image = (uint8_t*)VirtualAlloc(nullptr, 0x3A00000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     g_exeBase = (uintptr_t)image;
     uint8_t* at = image + kLookupReturn - 16; const void* target = (void*)&jsfix_FindFunctionChecked;
