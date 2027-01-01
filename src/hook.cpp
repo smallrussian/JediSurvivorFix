@@ -53,26 +53,38 @@ static void WriteAbsJmp(uint8_t* at, uintptr_t dest) {
 }
 
 // The analyzed build (see re/notes/01-triage.md). Anything else: no hooks.
+// Every shop sells the same build with other wrapping: the DRM-free, Steam and EA app copies differ in the small sections
+// at the end and in whether the code is encrypted in the file. So the file size says nothing; the build time and the
+// addresses of the game's own sections do. Each patch still compares the live bytes before it changes anything.
 static constexpr uint32_t kExpectedTimestamp = 1725904024;   // 2024-09-09
-static constexpr uint32_t kExpectedSizeOfImage = 0x722b000;
-// The Steam copy: same build and section addresses, one section less at the end. Its code is encrypted in the file and
-// only readable once EA's start-up code has unlocked it, so nothing may be patched before CodeReady().
-static constexpr uint32_t kSteamSizeOfImage = 0x722a000;
+static const struct { char name[9]; uint32_t rva; } kSections[] = {
+    {".text", 0x1000}, {".rdata", 0x4c78000}, {".data", 0x63fb000}, {".pdata", 0x6ba1000}};
+
+static IMAGE_NT_HEADERS64* Nt() { return (IMAGE_NT_HEADERS64*)(g_exeBase + ((IMAGE_DOS_HEADER*)g_exeBase)->e_lfanew); }
+
+static const IMAGE_SECTION_HEADER* Section(const char* name) {
+    auto* s = IMAGE_FIRST_SECTION(Nt());
+    for (int i = 0; i < Nt()->FileHeader.NumberOfSections; ++i)
+        if (!strncmp((const char*)s[i].Name, name, 8)) return &s[i];
+    return nullptr;
+}
 
 static bool IsExpectedBuild() {
     static int cached = -1;
     if (cached >= 0) return cached != 0;
-    auto* dos = (IMAGE_DOS_HEADER*)g_exeBase;
-    auto* nt = (IMAGE_NT_HEADERS64*)(g_exeBase + dos->e_lfanew);
-    if (nt->FileHeader.TimeDateStamp != kExpectedTimestamp ||
-        (nt->OptionalHeader.SizeOfImage != kExpectedSizeOfImage && nt->OptionalHeader.SizeOfImage != kSteamSizeOfImage)) {
-        Logf("hooks: unsupported game build (timestamp %u, image size 0x%x); hooks disabled\n",
-             (unsigned)nt->FileHeader.TimeDateStamp, (unsigned)nt->OptionalHeader.SizeOfImage);
-        cached = 0;
-        return false;
-    }
-    cached = 1;
-    return true;
+    bool ok = Nt()->FileHeader.TimeDateStamp == kExpectedTimestamp;
+    for (auto& k : kSections) { auto* s = Section(k.name); ok = ok && s && s->VirtualAddress == k.rva; }
+    if (!ok) Logf("hooks: unsupported game build (timestamp %u, image size 0x%x); hooks disabled\n",
+                  (unsigned)Nt()->FileHeader.TimeDateStamp, (unsigned)Nt()->OptionalHeader.SizeOfImage);
+    cached = ok;
+    return ok;
+}
+
+// The program starts outside the game's own code: start-up code of the shop (.ooa) runs first and unlocks the game.
+static bool IsWrapped() {
+    auto* t = Section(".text");
+    const uint32_t entry = Nt()->OptionalHeader.AddressOfEntryPoint;
+    return !t || entry < t->VirtualAddress || entry >= t->VirtualAddress + t->Misc.VirtualSize;
 }
 
 bool BuildMatches() { return IsExpectedBuild(); }
@@ -101,8 +113,11 @@ static void CALLBACK OnLibrary(ULONG reason, const void*, void*) {
 }
 
 void StartWhenReady(void (*start)()) {
-    auto* nt = (IMAGE_NT_HEADERS64*)(g_exeBase + ((IMAGE_DOS_HEADER*)g_exeBase)->e_lfanew);
-    if (!IsExpectedBuild() || nt->OptionalHeader.SizeOfImage != kSteamSizeOfImage || CodeReady()) { start(); return; }
+    if (!IsExpectedBuild()) { start(); return; }
+    const bool wrapped = IsWrapped(), ready = CodeReady();
+    Logf("start: image size 0x%x, %s, code %s\n", (unsigned)Nt()->OptionalHeader.SizeOfImage,
+         wrapped ? "start-up code of the shop runs first" : "starts in the game's own code", ready ? "readable" : "not as recorded");
+    if (!wrapped || ready) { start(); return; }
     Logf("start: the game's code is not readable yet, waiting for the next library\n");
     LogFlush();
     s_start = start;

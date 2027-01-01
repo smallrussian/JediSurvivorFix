@@ -100,9 +100,9 @@ bool LoadRealVersionDll();
 // hook.cpp
 bool InstallHooks();
 uint8_t* AllocNear(uintptr_t target, size_t size);   // RWX memory within +-2 GB, or nullptr
-bool BuildMatches();   // exe is the analyzed build (timestamp + image size)
+bool BuildMatches();   // exe is the analyzed build (build time + section addresses), from any shop
 bool CodeReady();      // every hook target holds the recorded bytes, i.e. the code is readable and not patched yet
-void StartWhenReady(void (*start)());   // DllMain: calls start now, or on the Steam copy once its code is readable
+void StartWhenReady(void (*start)());   // DllMain: calls start now, or once the code is readable if the copy is encrypted
 const char* HookName(int id);
 int HookCount();
 int HookId(const char* name);  // -1 if absent

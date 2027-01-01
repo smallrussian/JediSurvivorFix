@@ -142,7 +142,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
         LoadConfig();
         FixesInit(g_exeBase);
         LogOpen();
-        Logf("JSFix 0.7.12-steam1  exe base %llx\n", (unsigned long long)g_exeBase);
+        Logf("JSFix 0.7.12-allversions1  exe base %llx\n", (unsigned long long)g_exeBase);
         Logf("C threshold_ms=%u sample_us=%u depth=%u event_min_us=%u render_threads=%d profiler=%d fast_append_tags=%d d3d12=%d d3d_min_us=%u niagara=%d\n",
              g_cfg.hitchThresholdMs, g_cfg.sampleIntervalUs, g_cfg.maxStackDepth, g_cfg.eventMinUs,
              g_cfg.sampleRenderThreads, g_cfg.profilerEnabled, g_cfg.fixAppendTags, g_cfg.d3d12Hooks, g_cfg.d3dMinUs, g_cfg.niagaraHook);
