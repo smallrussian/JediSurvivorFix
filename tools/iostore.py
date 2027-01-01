@@ -2,7 +2,8 @@
 usage: iostore.py <utoc> [regex] [--extract dir]      (extracting needs build/unpack.exe, see tools/unpack.cpp)"""
 import os, re, struct, subprocess, sys, tempfile
 
-EXE = r"J:\Games\jedi-survivor\SwGame\Binaries\Win64\JediSurvivor.exe"
+GAME = os.environ.get("JSFIX_GAME", r"J:\Games\jedi-survivor")
+EXE = os.path.join(GAME, "SwGame", "Binaries", "Win64", "JediSurvivor.exe")
 UNPACK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "unpack.exe")
 
 

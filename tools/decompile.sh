@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 GHIDRA=${GHIDRA:-"C:/Users/Julian/Downloads/ghidra_12.1.4_PUBLIC_20260921/ghidra_12.1.4_PUBLIC"}
-EXE="J:/Games/jedi-survivor/SwGame/Binaries/Win64/JediSurvivor.exe"
+EXE="${JSFIX_GAME:-J:/Games/jedi-survivor}/SwGame/Binaries/Win64/JediSurvivor.exe"
 PROJ="$(pwd -W 2>/dev/null || pwd)/build/ghidra"
 TARGETS=$(cd "$(dirname "$1")" && (pwd -W 2>/dev/null || pwd))/$(basename "$1")
 OUT=${2:-re/decomp}

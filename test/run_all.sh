@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs every offline test, in parallel. usage: PY=<python> bash test/run_all.sh   (after build.sh)
 cd "$(dirname "$0")/.."; export PATH=/c/msys64/ucrt64/bin:$PATH; PY=${PY:-python}
-EXE="${EXE:-J:/Games/jedi-survivor/SwGame/Binaries/Win64/JediSurvivor.exe}"; L=build/testlogs; mkdir -p $L build/waits; NAMES=""
+EXE="${EXE:-${JSFIX_GAME:-J:/Games/jedi-survivor}/SwGame/Binaries/Win64/JediSurvivor.exe}"; L=build/testlogs; mkdir -p $L build/waits; NAMES=""
 G="g++ -std=c++17 -O2 -static"; NOPROF="src/hook.cpp src/fixes.cpp src/gcmark.cpp src/unload.cpp src/d3dhooks.cpp src/stream.cpp src/ticks.cpp src/doors.cpp src/bursts.cpp src/control.cpp src/main.cpp src/proxy.cpp src/asm.S"
 REST="src/profiler.cpp $NOPROF"; LIB="-lpsapi -lwinmm"
 t() { local n=$1; shift; NAMES="$NAMES $n"; echo "not finished" >$L/$n.rc; ( eval "$*" >$L/$n.log 2>&1; echo $? >$L/$n.rc ) & }

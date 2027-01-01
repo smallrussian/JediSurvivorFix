@@ -4,7 +4,7 @@ import os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import iostore
 
-PAKS = r"J:\Games\jedi-survivor\SwGame\Content\Paks"
+PAKS = os.path.join(iostore.GAME, "SwGame", "Content", "Paks")
 
 
 def names_batch(b, p, end):

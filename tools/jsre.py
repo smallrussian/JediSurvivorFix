@@ -19,7 +19,8 @@ import struct
 
 import capstone
 
-EXE = r"J:\Games\jedi-survivor\SwGame\Binaries\Win64\JediSurvivor.exe"
+GAME = os.environ.get("JSFIX_GAME", r"J:\Games\jedi-survivor")   # game folder; set JSFIX_GAME on other computers
+EXE = os.path.join(GAME, "SwGame", "Binaries", "Win64", "JediSurvivor.exe")
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "jsre_cache.pkl")
 
 # REX.W (48/4C) + opcode (8D lea, 8B mov load, 89 mov store) + modrm with mod=00 rm=101 (RIP-relative)
