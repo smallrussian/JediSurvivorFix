@@ -68,7 +68,7 @@ python test/test_bench.py
 ```
 
 ### Safety
-- Only acts inside `JediSurvivor.exe`; only hooks if the exe build matches exactly.
+- Only acts inside `JediSurvivor.exe`; only hooks the September 2024 build, as the analysed exe or the Steam copy (note 30).
 - The sampler suspends the game thread for a few microseconds per sample (~1–3% overhead at 1 kHz;
   set `SampleIntervalUs` higher to reduce).
 - Unknown: whether EA's activation layer objects to patched code. The `.ooa` section is not touched.

@@ -25,6 +25,7 @@ Everything here is about one exact file: `JediSurvivor.exe`, sha256
 | random event check, gameplay tag lists | 22 |
 | ray tracing / skin cache crash | 23 |
 | benchmark and UE4SS | 12, 13 |
+| the Steam copy of the game | 30 |
 
 ## Translating more functions
 1. A few known addresses (usual case): put them in a text file, one per line, then `python tools/make_targets.py addresses.txt targets.txt`

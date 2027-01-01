@@ -55,13 +55,17 @@ static void WriteAbsJmp(uint8_t* at, uintptr_t dest) {
 // The analyzed build (see re/notes/01-triage.md). Anything else: no hooks.
 static constexpr uint32_t kExpectedTimestamp = 1725904024;   // 2024-09-09
 static constexpr uint32_t kExpectedSizeOfImage = 0x722b000;
+// The Steam copy: same build and section addresses, one section less at the end. Its code is encrypted in the file and
+// only readable once EA's start-up code has unlocked it, so nothing may be patched before CodeReady().
+static constexpr uint32_t kSteamSizeOfImage = 0x722a000;
 
 static bool IsExpectedBuild() {
     static int cached = -1;
     if (cached >= 0) return cached != 0;
     auto* dos = (IMAGE_DOS_HEADER*)g_exeBase;
     auto* nt = (IMAGE_NT_HEADERS64*)(g_exeBase + dos->e_lfanew);
-    if (nt->FileHeader.TimeDateStamp != kExpectedTimestamp || nt->OptionalHeader.SizeOfImage != kExpectedSizeOfImage) {
+    if (nt->FileHeader.TimeDateStamp != kExpectedTimestamp ||
+        (nt->OptionalHeader.SizeOfImage != kExpectedSizeOfImage && nt->OptionalHeader.SizeOfImage != kSteamSizeOfImage)) {
         Logf("hooks: unsupported game build (timestamp %u, image size 0x%x); hooks disabled\n",
              (unsigned)nt->FileHeader.TimeDateStamp, (unsigned)nt->OptionalHeader.SizeOfImage);
         cached = 0;
@@ -72,6 +76,45 @@ static bool IsExpectedBuild() {
 }
 
 bool BuildMatches() { return IsExpectedBuild(); }
+
+bool CodeReady() {
+    for (const HookTarget& t : kHookTargets) {
+        if (memcmp((void*)(g_exeBase + t.rva), t.bytes, t.steal) != 0) return false;
+        if (t.slot && *(uintptr_t*)(g_exeBase + t.slot) != g_exeBase + t.rva) return false;
+    }
+    return true;
+}
+
+// EA's start-up code unlocks the game's code, then loads the libraries the game needs, then starts the game. Windows
+// reports each library on the thread that loads it, so the first report with readable code comes before the game runs.
+typedef void (CALLBACK* DllNotice)(ULONG reason, const void* data, void* context);
+typedef LONG (NTAPI* RegisterNotice)(ULONG flags, DllNotice fn, void* context, void** cookie);
+static void (*s_start)() = nullptr;
+static DWORD s_startThread = 0;
+
+static void CALLBACK OnLibrary(ULONG reason, const void*, void*) {
+    if (reason != 1 || !s_start || GetCurrentThreadId() != s_startThread || !CodeReady()) return;
+    auto start = s_start;
+    s_start = nullptr;      // first: start() may load libraries itself
+    Logf("start: the game's code is readable now\n");
+    start();
+}
+
+void StartWhenReady(void (*start)()) {
+    auto* nt = (IMAGE_NT_HEADERS64*)(g_exeBase + ((IMAGE_DOS_HEADER*)g_exeBase)->e_lfanew);
+    if (!IsExpectedBuild() || nt->OptionalHeader.SizeOfImage != kSteamSizeOfImage || CodeReady()) { start(); return; }
+    Logf("start: the game's code is not readable yet, waiting for the next library\n");
+    LogFlush();
+    s_start = start;
+    s_startThread = GetCurrentThreadId();
+    auto reg = (RegisterNotice)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
+    void* cookie = nullptr;
+    if (!reg || reg(0, OnLibrary, nullptr, &cookie) != 0) {
+        s_start = nullptr;
+        Logf("start: cannot wait for libraries; JSFix stays off\n");
+        LogFlush();
+    }
+}
 
 bool InstallHooks() {
     if (!IsExpectedBuild()) return false;

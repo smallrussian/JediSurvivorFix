@@ -16,6 +16,7 @@ t wrapper "$G test/test_wrapper.cpp src/asm.S -o build/test_wrapper.exe && build
 t hooks "$G test/hooktest.cpp $REST $LIB -o build/hooktest.exe && build/hooktest.exe '$EXE' build/hooks.txt && '$PY' tools/verify_hooks.py build/hooks.txt"
 for n in streamtables append_tags allocpatch taglists; do t $n "$G test/test_$n.cpp $REST $LIB -o build/test_$n.exe && build/test_$n.exe '$EXE'"; done
 t skincache "$G test/test_skincache.cpp $REST $LIB -o build/test_skincache.exe && build/test_skincache.exe"
+t startup "$G test/test_startup.cpp $REST $LIB -o build/test_startup.exe && build/test_startup.exe && build/test_startup.exe full"
 t modules "$G -DNEW -DPROFILER=../src/profiler.cpp test/test_modules.cpp $NOPROF $LIB -o build/test_modules.exe && build/test_modules.exe"
 t waits "$G -DPROFILER=../src/profiler.cpp test/test_waits.cpp $NOPROF $LIB -o build/waits/test_waits.exe && (cd build/waits && ./test_waits.exe)"
 t bench_causes "'$PY' test/test_bench.py Causes NoGame"
